@@ -60,6 +60,6 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0032](0032-a-benchmark-is-a-caller-that-takes-a-lease.md) | A benchmark is a caller that takes a lease, and the broker hosts one only when asked (amended by [0035](0035-a-benchmark-may-name-a-context-length-but-never-reloads-a-model.md)) | accepted | 2026-12-25 |
 | [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
 | [0034](0034-deploy-by-hand-and-keep-octopus-optional.md) | Deploy with the scripts in `scripts/deploy/`, run by hand; Octopus is an optional layer on top | accepted | 2026-12-26 |
-| [0035](0035-a-benchmark-may-name-a-context-length-but-never-reloads-a-model.md) | A benchmark may name a context length, but never reloads a loaded model | proposed | 2026-12-27 |
+| [0035](0035-a-benchmark-may-name-a-context-length-but-never-reloads-a-model.md) | A benchmark may name a context length, but never reloads a loaded model | accepted | 2026-12-27 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.
