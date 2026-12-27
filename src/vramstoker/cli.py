@@ -161,6 +161,9 @@ def bench(
     broker: str = typer.Option("http://127.0.0.1:8120", "--broker", envvar="ARGUS_GPU_BROKER_URL"),
     config: Path = typer.Option(None, "--config", "-c", envvar="VRAMSTOKER_CONFIG", help="Broker YAML config."),
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON."),
+    ctx: int = typer.Option(
+        None, "--ctx", min=512, max=4_194_304, help="Context length for a model that is not loaded (default 4096)."
+    ),
 ) -> None:
     """Time a fixed text workload on one Ollama model: tokens per second, time to first token, VRAM and power.
 
@@ -193,7 +196,10 @@ def bench(
             if not service or not model:
                 return await listed(link)
             report = await run_bench(
-                link, svc, BenchRequest(service=service, model=model), on_stage=lambda s: typer.echo(s, err=True)
+                link,
+                svc,
+                BenchRequest(service=service, model=model, num_ctx=ctx),
+                on_stage=lambda s: typer.echo(s, err=True),
             )
         typer.echo(report.model_dump_json(indent=2) if as_json else "\n".join(summary(report)))
 

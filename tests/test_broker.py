@@ -524,6 +524,24 @@ async def test_a_token_no_header_can_carry_fails_its_service_only_and_is_logged_
     assert [e["service"] for e in logged if e["event"] == "service_read_failed"] == ["lens"]
 
 
+@pytest.mark.parametrize(
+    ("container", "docker_error", "gpu_mb"),
+    [("ollama", None, 5790), ("idle", None, 0), (None, None, None), ("ollama", "docker unreachable", None)],
+    ids=["measured", "holds-nothing", "no-container-set", "agent-cannot-tell"],
+)
+def test_a_service_carries_what_the_agent_measures_its_container_holding(container, docker_error, gpu_mb) -> None:
+    from vramstoker.broker.adapters.base import ServiceReading  # noqa: PLC0415
+    from vramstoker.broker.config import NodeConfig, ServiceConfig  # noqa: PLC0415
+    from vramstoker.broker.state import compose_node  # noqa: PLC0415
+    from vramstoker.models import NodeSnapshot  # noqa: PLC0415
+
+    raw = snapshot("gpu0", 8192, 2000, [proc(1, 190, "ollama"), proc(2, 5600, "ollama"), proc(3, 300, "other")])
+    snap = NodeSnapshot.model_validate(raw).model_copy(update={"docker_error": docker_error})
+    svc = ServiceConfig(id="ollama", node="gpu0", adapter="ollama", base_url="http://a:11434", container=container)
+    state = compose_node("gpu0", NodeConfig(agent_url="http://a:9110"), [(svc, ServiceReading(up=True))], snap)
+    assert state.services[0].gpu_mb == gpu_mb
+
+
 def test_a_newer_resident_contract_is_off_contract_not_down() -> None:
     reading = parse_health({"resident_version": "2.0", "model_state": "gpu", "busy": True})
     assert reading.up and reading.busy

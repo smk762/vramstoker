@@ -5,13 +5,20 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
+## [0.9.0] - not yet released
+
 ### Added
 
 - A last `argus-iris` release on PyPI, 0.8.0, that only installs `vramstoker` and says where the project went
   (`packaging/argus-iris`, ADR-0033). `pip install -U argus-iris` moves an install over and keeps the `argus-iris` command.
+- The benchmark can load a model with a context length you choose (`vramstoker bench … --ctx 32768`, `num_ctx` in
+  `POST /bench`, a field in the Benchmark tab), and its lease asks for the memory that context takes (ADR-0035, #325).
+- The benchmark report has `measured_vram_mb`: what the agent measured the service holding, beside the figure Ollama gives.
+- `services[].gpu_mb` on a node: what the agent measures a service's container holding. The read surface is now 1.3.
 
 ### Changed
 
+- The install guide marks the agent as tested on Debian 13 and Fedora 44, in Docker (#285).
 - CI runs the suite's shared checks: the suite map, ADRs and pinned actions (`suite.yml`), and private addresses or server
   paths in the published docs (`docs.yml`). Tests hold two rules nothing checked: no hand-set version, and dashboard
   colours from tokens only (#359).
