@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from argus_cortex.net import is_loopback_host
 from pydantic import AliasChoices, BaseModel, Field
 
 DOCS = [
@@ -60,12 +61,6 @@ class ProbeResult(BaseModel):
 
 def in_container() -> bool:
     return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
-
-
-def _is_loopback(addr: str) -> bool:
-    with contextlib.suppress(ValueError):
-        return ipaddress.ip_address(addr).is_loopback
-    return False
 
 
 def _source_address(family: int, addr: str, port: int) -> str | None:
@@ -226,7 +221,7 @@ async def probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 3.0) 
     addr = sockaddr[0]
     addrs = sorted({i[4][0] for i in infos})
     out.steps.append(Step(step="resolve", ok=True, detail=f"{host} is {', '.join(addrs)}"))
-    loopback = _is_loopback(addr)
+    loopback = is_loopback_host(addr)
     out.broker_address = None if loopback else _source_address(family, addr, port)
 
     try:

@@ -44,7 +44,6 @@ import hashlib
 import hmac
 import ipaddress
 import json
-import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -55,10 +54,11 @@ from urllib.parse import urlsplit
 
 import structlog
 from argus_cortex import utc_now
+from argus_cortex.fs import write_atomic
 from argus_cortex.gpu_wire import IN_PROCESS, TenantManifest, TenantResident, target_service
+from argus_cortex.net import is_loopback_host
 from pydantic import ValidationError
 
-from vramstoker.broker.advertise import is_loopback
 from vramstoker.broker.config import BrokerConfig, NodeConfig, OperatorService, RegisteredService, ServiceConfig
 from vramstoker.models import ContainerEntry, PortMap
 
@@ -850,12 +850,6 @@ class Registry:
         }
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # it holds admin tokens
-            with os.fdopen(fd, "w") as fh:
-                json.dump(data, fh, indent=1)
-                fh.flush()
-                os.fsync(fh.fileno())  # else a power cut after the replace can leave an empty file under the real name
             if self._unreadable_on_load and path.exists():
                 stamp = self.clock().strftime("%Y%m%dT%H%M%SZ")
                 backup = path.with_name(f"{path.name}.unreadable-{stamp}")
@@ -870,7 +864,7 @@ class Registry:
                 else:
                     log.warning("registrations_backed_up", path=str(path), backup=str(backup))
                 self._unreadable_on_load = False
-            os.replace(tmp, path)
+            write_atomic(path, json.dumps(data, indent=1), mode=0o600)  # it holds admin tokens
         except OSError as exc:
             log.warning("registrations_not_saved", path=str(path), error=str(exc))
 
@@ -1098,7 +1092,7 @@ def container_port(
         agent_host = _hostname(node.agent_url)
         host = agent_host.rstrip(".").lower()
         only = f"{entry.name} publishes {port} on {', '.join(hit.ips)} only"
-        if not is_loopback(host):
+        if not is_loopback_host(host):
             return None, f"{only}: bind it to the LAN or 0.0.0.0"
         if not node.same_machine:
             return None, (

@@ -108,7 +108,7 @@ Deploy the new release as you deployed the last one. `scripts/deploy/` does the 
 
 - `IRIS_*` variables are read as `VRAMSTOKER_*`, so an Octopus project needs no change. The project in `.octopus/`
   keeps its names (the `argus-iris` project, the `iris-broker` and `iris-agent` target tags, its `IRIS_*` variables).
-- A host with `/srv/argus-iris/<environment>` keeps using it, and `iris.yaml` there is renamed.
+- A host that has the old default directory keeps using it, and `iris.yaml` there is renamed.
 - `deploy-broker.sh` copies the old broker's state volume to the new one, then replaces the `argus-iris` container
   with `vramstoker`. The old volume is kept.
 - `deploy-agent.sh` keeps a token in `/etc/argus/iris-agent`, and replaces `iris-agent` with `vramstoker-agent`.

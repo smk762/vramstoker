@@ -1138,3 +1138,14 @@ def test_operator_node_admin_token_waits_for_agent_announcement_after_url_change
     assert r.status_code == 200
     svc = placed_svc()
     assert svc is not None and svc.headers() == {"Authorization": "Bearer hostapp-secret"}
+
+
+def test_registrations_are_saved_through_a_private_file_of_their_own(tmp_path) -> None:
+    """The state holds admin tokens. A fixed temporary name could be left, or planted, with another mode."""
+    planted = tmp_path / "registrations.tmp"
+    planted.write_text("someone else's")
+    registry = Registry(BrokerConfig.model_validate({"nodes": {}}), state_dir=tmp_path)
+    registry.save()
+    assert planted.read_text() == "someone else's"
+    assert registry.path.stat().st_mode & 0o777 == 0o600
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["registrations.json", "registrations.tmp"]
