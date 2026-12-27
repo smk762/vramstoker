@@ -153,6 +153,59 @@ async def test_a_stop_the_agent_is_still_waiting_for_is_not_called_unreachable(m
     assert waited == [170.0]
 
 
+async def test_a_timed_out_admission_stop_is_recorded_for_residency(monkeypatch):
+    """A stop the agent is still finishing must land in broker.stopped, or residency never restarts the service."""
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
+    monkeypatch.setattr(actions, "WARM_POLL_S", 0.01)
+    world, broker = await broker_for(cfg(evict_by="stop"))
+
+    def agent(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/stop"):
+            world.calls.append(str(request.url))
+            world.running = False  # the agent still completes the stop after the broker stops waiting
+            raise httpx.ReadTimeout("", request=request)
+        return world.handler(request)
+
+    monkeypatch.setattr(broker, "_client", httpx.AsyncClient(transport=httpx.MockTransport(agent)))
+    done: list[tuple] = []
+    monkeypatch.setattr(
+        broker.leases,
+        "evictions_done",
+        lambda lid, failed, confirmed: done.append((lid, list(failed), list(confirmed))),
+    )
+    broker.leases.leases["L1"] = type("Queued", (), {"state": "queued"})()
+    await broker._evict_for("L1", ["rtx4060/immich-ml"])
+    assert broker.stopped == {"immich-ml": "L1"}
+    assert done == [("L1", ["rtx4060/immich-ml"], [])]  # not confirmed: do not count the memory as freed
+
+    monkeypatch.setattr(broker.leases, "active", lambda node=None: [])
+    broker.residency._cooldown.clear()
+    await broker.residency._rewarm(T0)
+    assert world.running and broker.stopped == {}
+
+
+async def test_an_admission_stop_is_recorded_when_refresh_fails_after_the_call(monkeypatch):
+    """_refresh raising after the stop was sent must not drop the service from broker.stopped."""
+    monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "t")
+    world, broker = await broker_for(cfg(evict_by="stop"))
+    real = broker.refresh
+    calls = {"n": 0}
+
+    async def refresh(name: str):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise LookupError(name)  # forgotten while confirming: _refresh turns this into ActionError
+        return await real(name)
+
+    monkeypatch.setattr(broker, "refresh", refresh)
+    monkeypatch.setattr(broker.leases, "evictions_done", lambda *a: None)
+    broker.leases.leases["L1"] = type("Queued", (), {"state": "queued"})()
+    await broker._evict_for("L1", ["rtx4060/immich-ml"])
+    assert calls["n"] >= 2
+    assert world.calls == ["http://rtx4060:9110/containers/immich_machine_learning/stop"]
+    assert broker.stopped == {"immich-ml": "L1"}
+
+
 async def test_residency_view_says_what_admission_would_do():
     r = Resident(
         id="rtx4060/immich-ml", node="rtx4060", service="immich-ml", source="external", vram_mb=380, idle_s=900
