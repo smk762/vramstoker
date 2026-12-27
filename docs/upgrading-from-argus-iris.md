@@ -50,7 +50,8 @@ When both an old and a new name are set, the new one wins.
 
 - **`import argus_iris`.** The Python module is `vramstoker`; there is no alias. Lease clients use
   `argus_cortex.gpu`, which is unaffected.
-- **The `argus-iris` package on PyPI** gets no further releases. Install `vramstoker`.
+- **The `argus-iris` package on PyPI** has one last release, 0.8.0, which holds no code and installs `vramstoker` with the
+  same extras. Install `vramstoker` instead: `argus-iris` gets nothing after that.
 - **Joining a new agent to an older broker with the new installer.** Releases from before the rename exist only as
   `ghcr.io/smk762/argus-iris`. Update the broker first.
 

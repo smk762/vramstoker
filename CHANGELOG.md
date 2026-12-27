@@ -5,6 +5,11 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
+### Added
+
+- A last `argus-iris` release on PyPI, 0.8.0, that only installs `vramstoker` and says where the project went
+  (`packaging/argus-iris`, ADR-0033). `pip install -U argus-iris` moves an install over and keeps the `argus-iris` command.
+
 ## [0.8.0] - 2026-12-26
 
 ### Renamed: argus-iris is now vramstoker
