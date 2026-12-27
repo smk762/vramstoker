@@ -149,6 +149,8 @@ def compose_node(
     for svc, reading in services:
         mine = [p for p in procs if svc.container and p.container == svc.container]
         claimed.update(p.pid for p in mine)
+        if svc.container and not snapshot.nvml_error and not snapshot.docker_error:
+            next(s for s in state.services if s.id == svc.id).gpu_mb = sum(p.vram_mb for p in mine)
         residents = _service_residents(name, svc, reading, mine)
         if svc.container in anon:
             for r in residents:
