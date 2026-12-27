@@ -44,13 +44,17 @@ def test_the_generated_version_file_is_gitignored_and_untracked() -> None:
 
 
 COLOUR = re.compile(r"#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(", re.I)
-OWN_TOKEN = re.compile(r"\s*--(?:vs-[a-z-]+|dh-accent|dh-on-accent)\s*:")
+OWN_TOKEN = re.compile(r"--(?:vs-[a-z-]+|dh-accent|dh-on-accent)\s*:")
 
 
 def _colour_literals(css: str) -> list[str]:
     """Declarations that write a colour instead of naming a token. Defining one of our own tokens is where one goes."""
     css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    return [d.strip() for d in re.findall(r"[^{};]+(?=[;}])", css) if COLOUR.search(d) and not OWN_TOKEN.match(d)]
+    return [
+        d
+        for d in (d.strip() for d in re.findall(r"[^{};]+(?=[;}])", css))
+        if COLOUR.search(d) and not OWN_TOKEN.match(d)
+    ]
 
 
 def test_dashboard_colours_come_from_tokens() -> None:
@@ -68,3 +72,7 @@ def test_the_colour_check_sees_a_literal_and_allows_a_token() -> None:
     assert (
         _colour_literals(":root { --vs-x: #fff; /* #000 */ } a { color: var(--vs-x) } #abc-panel { margin: 0 }") == []
     )
+
+
+def test_the_colour_check_strips_before_matching_tokens() -> None:
+    assert _colour_literals(":root {\n  --vs-brand: #ff8800;\n}") == []
