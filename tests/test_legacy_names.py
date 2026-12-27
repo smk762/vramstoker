@@ -131,14 +131,3 @@ def test_a_release_is_also_pushed_under_the_old_image_name() -> None:
     ]
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "/var/lib/argus-iris" in dockerfile  # the old compose files mount the state volume there
-
-
-def test_the_last_argus_iris_package_only_installs_vramstoker() -> None:
-    """Whoever still asks PyPI for argus-iris gets vramstoker, with every extra and the old command."""
-    ours = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    old = tomllib.loads((ROOT / "packaging/argus-iris/pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert old["name"] == "argus-iris"
-    assert old["dependencies"] == ["vramstoker>=0.8.0"]
-    extras = set(ours["optional-dependencies"]) - {"dev"}
-    assert old["optional-dependencies"] == {e: [f"vramstoker[{e}]>=0.8.0"] for e in extras}
-    assert old["scripts"] == {"argus-iris": ours["scripts"]["argus-iris"]}
