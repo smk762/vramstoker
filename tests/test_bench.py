@@ -249,6 +249,22 @@ def test_context_memory_counts_heads_per_layer_and_says_when_it_cannot_tell() ->
     assert bench._context_mb({"general.architecture": "x"}, 4096) is None
 
 
+def test_a_hybrid_model_is_asked_for_only_the_layers_that_cache() -> None:
+    """qwen3.6:35b-a3b's, from a real /api/show. On an RTX 3090 going from 4096 to 32768 took 588 MiB (Ollama 0.40.16)."""
+    info = {
+        "general.architecture": "qwen35moe",
+        "qwen35moe.block_count": 40,
+        "qwen35moe.embedding_length": 2048,
+        "qwen35moe.attention.head_count": 16,
+        "qwen35moe.attention.head_count_kv": 2,
+        "qwen35moe.attention.key_length": 256,
+        "qwen35moe.attention.value_length": 256,
+        "qwen35moe.full_attention_interval": 4,
+    }
+    assert bench._context_mb(info, 32768) == 640
+    assert bench._context_mb(info, 32768) - bench._context_mb(info, 4096) == 560
+
+
 async def test_a_benchmark_that_stays_queued_sends_the_service_no_work(monkeypatch) -> None:
     world = World(monkeypatch, enforce=True, admissible=100)
     monkeypatch.setattr(bench, "QUEUE_TIMEOUT_S", -1.0)
