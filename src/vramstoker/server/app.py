@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hmac
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Container, Iterable
 from pathlib import Path
@@ -35,6 +34,7 @@ from argus_cortex.gpu_wire import (
     LeaseStatus,
     TenantManifest,
 )
+from argus_cortex.net import is_loopback_host
 from argus_cortex.server import Refuse, WriteGuard, cross_site_refuse
 from argus_cortex.service import DIRECTORY_VERSION, DependencyCheck, DirectoryEntry, PeerLookup, install_health
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -49,7 +49,7 @@ from vramstoker import declared, guards
 from vramstoker.bench import BenchHost, BenchRequest, BenchView, run_bench
 from vramstoker.bench import targets as bench_targets
 from vramstoker.broker.actions import ActionError, EvictMode, EvictResult, WarmResult, evict_resident, warm_service
-from vramstoker.broker.advertise import Advertisement, Advertiser, is_loopback
+from vramstoker.broker.advertise import Advertisement, Advertiser
 from vramstoker.broker.caller_token import NoAgentToken, ensure_caller_token, pairing_token
 from vramstoker.broker.config import (
     BrokerConfig,
@@ -295,7 +295,7 @@ async def event_stream(
 
 def _from_loopback(request: Request) -> bool:
     """Whether the caller is on the broker's own loopback, so a 127.0.0.1 URL means the same machine to both."""
-    return is_loopback(request.client.host) if request.client else False
+    return is_loopback_host(request.client.host) if request.client else False
 
 
 def same_host_allowed(refuse: Refuse) -> Refuse:
@@ -645,8 +645,7 @@ def create_app(
         token = declared.named(config.agent_token_env)
         if not token:
             raise HTTPException(403, f"node announcements are disabled: {config.agent_token_env} is not set")
-        scheme, _, presented = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not hmac.compare_digest(presented.encode(), token.encode()):
+        if not check_bearer(authorization, token):
             raise HTTPException(401, "bad or missing agent token", headers={"WWW-Authenticate": "Bearer"})
         url = body.agent_url
         if not url:

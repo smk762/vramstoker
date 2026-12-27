@@ -13,6 +13,12 @@
   --vs-trim: #8c1626;       /* blood-red Dracula trim */
   --vs-trim-soft: color-mix(in srgb, var(--vs-trim) 16%, transparent);
   --vs-pcb-bg: none;
+  /* On top of a VRAM bar or the page, whatever the theme. */
+  --vs-on-label: #fff;
+  --vs-label-bg: rgb(10 14 22 / .62);
+  --vs-label-shadow: rgb(0 0 0 / .7);
+  --vs-solo-scrim: rgb(6 10 16 / .72);
+  --vs-scrim: rgb(0 0 0 / .45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -358,8 +364,8 @@ body[data-report-only] [data-act] { display: none; }
 }
 .vram-inline-label span {
   font-family: var(--dh-mono); font-size: 11px; font-weight: 600; line-height: 1.35;
-  padding: 0 .45rem; border-radius: 2px; color: #fff;
-  background: rgba(10, 14, 22, 0.62); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  padding: 0 .45rem; border-radius: 2px; color: var(--vs-on-label);
+  background: var(--vs-label-bg); text-shadow: 0 1px 2px var(--vs-label-shadow);
 }
 .seg {
   position: relative; flex: 0 1 auto; min-width: 2px; border-radius: 1px;
@@ -431,7 +437,7 @@ body[data-report-only] [data-act] { display: none; }
   width: min(46rem, calc(100vw - 24px)); max-height: 90vh; padding: 0; overflow: visible;
   background: transparent; border: 0; color: var(--dh-text);
 }
-.solo-dialog::backdrop { background: rgb(6 10 16 / .72); backdrop-filter: blur(6px); }
+.solo-dialog::backdrop { background: var(--vs-solo-scrim); backdrop-filter: blur(6px); }
 .solo-card { margin: 0; max-height: 90vh; overflow-y: auto; }
 .solo-card .seg-bar { height: 26px; }
 .solo-head {
@@ -573,7 +579,7 @@ dialog {
   background: var(--dh-surface); color: var(--dh-text); width: min(28rem, calc(100vw - 32px));
 }
 dialog:modal { overscroll-behavior: contain; }
-dialog::backdrop { background: rgb(0 0 0 / .45); overflow: hidden; overscroll-behavior: contain; }
+dialog::backdrop { background: var(--vs-scrim); overflow: hidden; overscroll-behavior: contain; }
 dialog h2 { font-size: var(--dh-text-xl); margin-block-end: .5rem; }
 dialog label { display: block; font-weight: 600; margin-block: .75rem .25rem; }
 dialog input:not([type="checkbox"]), .manage-form input:not([type="checkbox"]) {
