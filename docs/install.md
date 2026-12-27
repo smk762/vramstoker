@@ -224,13 +224,16 @@ script are untested there.
 ### Fedora
 
 *The agent is tested, the broker and the install script are not.* The agent (0.5.0) has run for days on Fedora 44 Server
-with Docker 29.10, driver 580 and SELinux enforcing. Install the driver from [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA), then Docker Engine and the
+with Docker 29.10, driver 580 and SELinux enforcing.
+
+Install the driver from [RPM Fusion](https://rpmfusion.org/Howto/NVIDIA), then Docker Engine and the
 Container Toolkit, and register the runtime as for Ubuntu.
 
 - Fedora ships Podman, which vramstoker has not been tested with: see
   [Docker, Podman and processes outside containers](compatibility.md#docker-podman-and-processes-outside-containers).
 - SELinux did not get in the agent's way: Docker turns SELinux labels off for a container that shares the host's process
-  IDs, as the agent does. It may still block the broker from reading `vramstoker.yaml` and `policy.yaml`. `sudo ausearch -m avc -ts recent` shows what was refused.
+  IDs, as the agent does. It may still block the broker from reading `vramstoker.yaml` and `policy.yaml`.
+  `sudo ausearch -m avc -ts recent` shows what was refused.
 
 ### Arch
 
