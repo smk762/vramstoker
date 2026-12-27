@@ -58,7 +58,7 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
   are copies: **never edit them**, re-copy from a newer sync. CI job `dh-shared` runs the vendored
   `sync-shared.mjs --check` only if its sha256 matches `DH_SHARED_CHECKER_SHA256` in ci.yml, so a re-sync updates
   that too. CI job `brand` checks `brand/` the same way (`.brand.json`, `make brand`, `make brand-sync CORTEX=…`).
-  Colours come from `--dh-*` tokens only.
+  Colours come from tokens only: `--dh-*`, or a `--vs-*` defined at the top of `app.css`.
 - `cli.py` — `vramstoker` (`serve`, `agent`, `bench`, `check`, `token`, `agent-token`, `version`).
 - `scripts/deploy/` — render config, deploy broker or agent, verify. Plain env only, so they run by hand.
 - `.octopus/` — Octopus Deploy (#65), optional: vramstoker must never need it. Its steps call `scripts/deploy/` (the step's

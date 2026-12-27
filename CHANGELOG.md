@@ -5,6 +5,15 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
+### Changed
+
+- CI runs the suite's shared checks: the suite map, ADRs and pinned actions (`suite.yml`), and private addresses or server
+  paths in the published docs (`docs.yml`). Tests hold two rules nothing checked: no hand-set version, and dashboard
+  colours from tokens only (#359).
+- The broker saves its registrations, and both servers read bearer tokens and loopback addresses, through argus-cortex's
+  helpers instead of their own copies. Saved registrations are also flushed to the directory, so a power cut right after
+  a save cannot undo it.
+
 ## [0.8.0] - 2026-12-26
 
 ### Renamed: argus-iris is now vramstoker

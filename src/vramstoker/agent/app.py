@@ -14,8 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import hmac
-import ipaddress
 import socket
 import time
 from collections.abc import AsyncIterator, Callable
@@ -27,6 +25,7 @@ import httpx
 import structlog
 from argus_cortex import utc_now
 from argus_cortex.auth import check_bearer
+from argus_cortex.net import is_loopback_host
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import Response
@@ -343,13 +342,6 @@ class _SnapshotCollector:
         yield from with_old_metric_names((total, free, util, pvram, pidle, ram, anon, up))
 
 
-def _is_loopback(host: str | None) -> bool:
-    try:
-        return ipaddress.ip_address(host or "").is_loopback
-    except ValueError:
-        return False
-
-
 def _from_this_machine(request: Request) -> bool:
     """Whether a program on this machine asked for itself: connected from a loopback address, by a loopback name, with
     nothing saying it was forwarded. The name turns away a browser here whose page's DNS name was rebound to loopback."""
@@ -359,7 +351,7 @@ def _from_this_machine(request: Request) -> bool:
         name = urlsplit("//" + request.headers.get("host", "")).hostname
     except ValueError:
         return False
-    return _is_loopback(request.client.host) and (name == "localhost" or _is_loopback(name))
+    return is_loopback_host(request.client.host) and is_loopback_host(name or "")
 
 
 def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = None, poll: bool = True) -> FastAPI:
@@ -484,8 +476,7 @@ def create_app(settings: AgentSettings | None = None, *, agent: Agent | None = N
                 403,
                 "container actions are disabled: no agent token (VRAMSTOKER_AGENT_TOKEN or VRAMSTOKER_AGENT_TOKEN_FILE)",
             )
-        scheme, _, presented = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not hmac.compare_digest(presented.encode(), settings.token.encode()):
+        if not check_bearer(authorization, settings.token):
             raise HTTPException(401, "bad or missing bearer token", headers={"WWW-Authenticate": "Bearer"})
         try:
             result = await agent.act(name, action)
