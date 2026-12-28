@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections import OrderedDict
 from urllib.parse import urlsplit
 
 import structlog
@@ -26,7 +27,9 @@ _NAME = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*")
 # 134744072, 0x8080808: no name, but an address in the short forms the C library also takes (both are 8.8.8.8).
 _NUMBER = re.compile(r"\d+|0x[0-9a-f]*")
 
-_told: set[str] = set()  # hosts already logged: a poll asks every few seconds
+# Reasons already logged: a poll asks every few seconds. Capped so a long-running process cannot keep every host forever.
+_TOLD_MAX = 256
+_told: OrderedDict[str, None] = OrderedDict()
 
 
 def is_private_host(host: str) -> bool:
@@ -64,8 +67,12 @@ def bearer(token: str | None, url: str) -> dict[str, str]:
     if not token:
         return {}
     if why := withheld(url):
-        if why not in _told:
-            _told.add(why)
+        if why in _told:
+            _told.move_to_end(why)
+        else:
+            _told[why] = None
+            if len(_told) > _TOLD_MAX:
+                _told.popitem(last=False)
             log.warning("token_withheld", reason=why)
         return {}
     return {"Authorization": f"Bearer {token}"}
