@@ -50,11 +50,17 @@ _CONTAINER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 class ActionError(RuntimeError):
-    """The action could not be done. ``status`` is the HTTP status the API should answer with."""
+    """The action could not be done. ``status`` is the HTTP status the API should answer with.
 
-    def __init__(self, message: str, status: int = 502) -> None:
+    ``sent`` is the service whose stop already went out when this error does not mean it was not sent: the agent
+    read timed out (the stop may still complete) or a later step failed after the call returned. Admission records
+    it so residency restarts the service.
+    """
+
+    def __init__(self, message: str, status: int = 502, *, sent: str | None = None) -> None:
         super().__init__(message)
         self.status = status
+        self.sent = sent
 
 
 # The agent answers a stop once the container has stopped. It gives up first (agent/docker.py: MAX_STOP_TIMEOUT_S plus
@@ -116,7 +122,8 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
     except httpx.ReadTimeout as exc:
         raise ActionError(
             f"agent on {svc.node} did not answer within {AGENT_ACTION_TIMEOUT_S:g}s: the {action} of {svc.container} "
-            "may still complete"
+            "may still complete",
+            sent=svc.id if action == "stop" else None,
         ) from exc
     except httpx.HTTPError as exc:
         raise ActionError(f"agent on {svc.node} unreachable: {exc}") from exc
@@ -438,14 +445,20 @@ async def evict_resident(
     confirm_s = broker.config.evict_confirm_s if confirm_s is None else confirm_s
     poll_s = EVICT_POLL_S if poll_s is None else poll_s
     started = time.monotonic()
-    while True:
-        state = await _refresh(broker, resident.node)
-        now = next((r for r in state.residents if r.id == resident.id), None)
-        unfreed = [name for name, mb in shares.items() if not _freed(spans[name], await _refresh(broker, name), mb)]
-        confirmed = _freed(baseline, state, resident.vram_mb) and not unfreed
-        if confirmed or time.monotonic() - started >= confirm_s:
-            break
-        await asyncio.sleep(poll_s)
+    try:
+        while True:
+            state = await _refresh(broker, resident.node)
+            now = next((r for r in state.residents if r.id == resident.id), None)
+            unfreed = [name for name, mb in shares.items() if not _freed(spans[name], await _refresh(broker, name), mb)]
+            confirmed = _freed(baseline, state, resident.vram_mb) and not unfreed
+            if confirmed or time.monotonic() - started >= confirm_s:
+                break
+            await asyncio.sleep(poll_s)
+    except ActionError as exc:
+        if action == "stop" and not exc.sent:
+            # The stop already went out. A refresh that fails now must not look, to admission, like it never did.
+            raise ActionError(str(exc), exc.status, sent=svc.id) from exc
+        raise
     result.waited_s = round(time.monotonic() - started, 1)
     result.after_mb = now.vram_mb if now else 0
     result.confirmed = confirmed

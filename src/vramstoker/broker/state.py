@@ -627,6 +627,11 @@ class Broker:
                 except ActionError as exc:
                     log.warning("admission_evict_failed", lease=lease_id, resident=rid, error=str(exc))
                     failed.append(rid)
+                    if exc.sent:
+                        # The stop call already went out and may still complete (a read timeout, or a refresh that
+                        # failed after it). Record it so residency restarts the service once room is free, the same
+                        # as an unconfirmed stop that returned.
+                        self.stopped[exc.sent] = lease_id
                 except Exception:
                     # Not a refusal but a fault (transport, a bug): nothing says this resident or the rest of the
                     # plan was freed, so none of them may count as room. Nobody awaits this task: end it here.
