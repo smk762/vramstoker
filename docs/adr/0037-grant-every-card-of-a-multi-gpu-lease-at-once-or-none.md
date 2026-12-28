@@ -73,9 +73,12 @@ the broker would guess, and could book the lease against the wrong cards.
 `admissible_mb` is the smallest of them. The log says how long `enforce` would have held a free card back
 ([ADR-0002](0002-every-action-ships-report-only-first.md)).
 
-**Order of work.** argus-cortex first: the fields, `nodes` and `devices` on the client's lease handle, the resume, and a
-fallback that locks every card in index order or none. Then the broker, then the dashboard, which must show the lease on
-each of its cards.
+**No silent degrade.** Cortex never silently degrades a multi-card request to per-card leases. An old broker refuses the
+request with a 422, and the client raises. It does not take one lease per card while it waits, which is option 2 and
+holds cards the job cannot use.
+
+**Order of work.** argus-cortex first: the fields, `nodes` and `devices` on the client's lease handle, and the resume.
+Then the broker, then the dashboard, which must show the lease on each of its cards.
 
 ## Consequences
 

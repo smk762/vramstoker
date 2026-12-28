@@ -158,3 +158,12 @@ def test_the_sleep_adr_requires_confining_vllm_dev_mode() -> None:
     assert "does not refuse `evict_by: sleep` on its own" in decision
     consequences = adr[adr.index("## Consequences") : adr.index("## Sources")]
     assert "cannot enforce the required bind or proxy mitigation" in consequences
+
+
+def test_multi_gpu_lease_adr_does_not_fall_back_to_per_card_leases() -> None:
+    """A multi-card request stays all-or-none. Cortex must not hide an old broker's refusal."""
+    adr = _words("docs/adr/0037-grant-every-card-of-a-multi-gpu-lease-at-once-or-none.md")
+    decision = adr[adr.index("## Decision") : adr.index("## Consequences")]
+    assert "cortex never silently degrades a multi-card request to per-card leases" in decision.lower()
+    assert "fallback that locks every card in index order" not in decision
+    assert "locks every card in index order or none" not in adr
