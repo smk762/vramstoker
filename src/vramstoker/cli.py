@@ -179,6 +179,7 @@ def bench(
     except ModuleNotFoundError:
         typer.echo("bench needs the server extra: pip install 'vramstoker[server]'", err=True)
         raise typer.Exit(1) from None
+    from vramstoker import outbound  # noqa: PLC0415
     from vramstoker.bench import BenchError, BenchRequest, BenchView, run_bench, summary  # noqa: PLC0415
 
     async def listed(link: httpx.AsyncClient) -> None:
@@ -191,7 +192,10 @@ def bench(
 
     async def main() -> None:
         token = _caller_token(config)
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        if token and (why := outbound.withheld(broker)):
+            typer.echo(f"benchmark not started: {why}", err=True)
+            raise typer.Exit(1)
+        headers = outbound.bearer(token, broker)
         async with httpx.AsyncClient(base_url=broker.rstrip("/"), headers=headers) as link, httpx.AsyncClient() as svc:
             if not service or not model:
                 return await listed(link)

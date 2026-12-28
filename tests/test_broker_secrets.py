@@ -52,17 +52,19 @@ def _host_path(source: str) -> str:
 
 def test_no_secret_is_passed_through_the_broker_environment() -> None:
     env = _broker()["environment"]
-    leaked = [name for name in env if any(word in name.upper() for word in SECRET_WORDS)]
+    leaked = _leaked(_broker())
     assert not leaked, f"broker.compose.yaml puts {leaked} in the container environment (docker inspect shows it)"
-    # VRAMSTOKER_ALLOWED_HOSTS is a list of DNS names, not a secret: that exact expression, under that name, and no other.
+    # Lists of host names, not secrets: each that exact expression, under that name, and no other.
     interpolated = {k: v for k, v in env.items() if re.search(r"\$(?:\{|[A-Za-z_])", str(v))}
-    if interpolated.get("VRAMSTOKER_ALLOWED_HOSTS") == "${VRAMSTOKER_ALLOWED_HOSTS:-}":
-        del interpolated["VRAMSTOKER_ALLOWED_HOSTS"]
+    for name in ("VRAMSTOKER_ALLOWED_HOSTS", PLAIN_HTTP_HOSTS):
+        if interpolated.get(name) == f"${{{name}:-}}":
+            del interpolated[name]
     assert not interpolated, "the broker environment interpolates host variables"
 
 
-# Variables whose names look secret but hold a switch: their value must be one, never a token.
-SWITCHES = {"VRAMSTOKER_GENERATE_CALLER_TOKEN": {"0", "1"}}
+# Variables whose names look secret but hold a switch, or a list of hosts: their value must be one, never a token.
+PLAIN_HTTP_HOSTS = "ARGUS_PLAIN_HTTP_KEY_HOSTS"
+SWITCHES = {"VRAMSTOKER_GENERATE_CALLER_TOKEN": {"0", "1"}, PLAIN_HTTP_HOSTS: {f"${{{PLAIN_HTTP_HOSTS}:-}}"}}
 
 
 def _environment(spec: dict) -> dict[str, str]:

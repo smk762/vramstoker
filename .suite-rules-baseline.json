@@ -55,42 +55,6 @@
    "count": 1
   },
   {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/agent/app.py",
-   "text": "f\"{s.broker_url}/nodes\", json=body, headers={\"Authorization\": f\"Bearer {s.token}\"}, timeout=10.0",
-   "count": 1
-  },
-  {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/broker/actions.py",
-   "text": "headers={\"Authorization\": f\"Bearer {token}\"},",
-   "count": 1
-  },
-  {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/broker/config.py",
-   "text": "return {\"Authorization\": f\"Bearer {self._token}\"} if self._token else {}",
-   "count": 2
-  },
-  {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/broker/config.py",
-   "text": "return {\"Authorization\": f\"Bearer {token}\"} if token else {}",
-   "count": 1
-  },
-  {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/broker/state.py",
-   "text": "return {\"Authorization\": f\"Bearer {token}\"} if token else {}",
-   "count": 1
-  },
-  {
-   "rule": "credential-plain-http",
-   "path": "src/vramstoker/cli.py",
-   "text": "headers = {\"Authorization\": f\"Bearer {token}\"} if token else {}",
-   "count": 1
-  },
-  {
    "rule": "dockerfile-user-copy",
    "path": "tests/test_image.py",
    "text": "assert re.search(r\"useradd --uid 8120 --gid argus \", text)",

@@ -7,7 +7,9 @@ Report a vulnerability privately through GitHub's "Report a vulnerability" on th
 vramstoker is for a trusted private network. Do not expose either port to the internet.
 
 **Traffic is plain HTTP.** Tokens cross the network unencrypted, so anyone who can watch it can take them. Use a
-network you trust, or put TLS in front (a reverse proxy, or a VPN such as WireGuard).
+network you trust, or put TLS in front (a reverse proxy, or a VPN such as WireGuard). vramstoker sends no token over plain
+HTTP outside a private network, that is to a public address or a public DNS name, unless you list the host in
+`ARGUS_PLAIN_HTTP_KEY_HOSTS` (ADR-0036).
 
 **The agent (:9110) is root-equivalent on its host.** It has the Docker socket and the host PID namespace. Publish its
 port on the monitoring network or behind a loopback proxy, not on the open LAN. `/health` and `/metrics` need no token

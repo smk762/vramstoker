@@ -46,6 +46,7 @@ evicts). Step 4's residency policy (`policy.py`, `residency.py`) is report-only 
 - `declared.py` — every variable the package reads, as cortex `Setting`s; `.env.example` is generated from it. Read a
   setting through it, never `os.environ`. The names stay `VRAMSTOKER_*` (ADR-0033, not cortex ADR-0010's prefix), and
   only the process environment is read, never the suite file (ADR-0011, ADR-0029).
+- `outbound.py` — where a token may be sent (ADR-0036). Build every `Authorization` header with its `bearer()`.
 - `token_file.py` (a file holding one token, mode 600: the broker's generated ones and the agent's, ADR-0029), `guards.py` (Host check, body cap; ADR-0023) and `agent_read.py` (the derived `/snapshot` token; ADR-0024), shared by broker and agent.
 - `legacy.py` — every name the project had as argus-iris that is still read (ADR-0033): `IRIS_*` variables, the
   `argus-iris` command, the old label, metric names and zeroconf type. **A new setting gets no old name.** `/health`'s

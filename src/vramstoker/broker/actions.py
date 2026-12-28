@@ -32,7 +32,7 @@ import structlog
 from argus_cortex.gpu_wire import ResidentActionReply, ResidentBusyReply
 from pydantic import BaseModel, ValidationError
 
-from vramstoker import declared
+from vramstoker import declared, outbound
 from vramstoker.broker.adapters.openai_server import SleepRefused
 from vramstoker.broker.config import RegisteredService, ServiceConfig
 from vramstoker.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
@@ -106,10 +106,12 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
         raise ActionError(
             f"cannot {action} {svc.container}: {broker.config.agent_token_env} is not set on the broker", 503
         )
+    if why := outbound.withheld(node.agent_url):
+        raise ActionError(f"cannot {action} {svc.container}: {why}", 409)
     try:
         resp = await broker.client.post(
             f"{node.agent_url}/containers/{quote(svc.container, safe='')}/{action}",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=outbound.bearer(token, node.agent_url),
             timeout=httpx.Timeout(10.0, read=AGENT_ACTION_TIMEOUT_S),
         )
     except httpx.ReadTimeout as exc:
@@ -127,6 +129,12 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
         # Not every refusal is the agent's own JSON object: a proxy's list, string or null body is shown as text.
         detail = body.get("detail") if isinstance(body, dict) else resp.text[:200]
         raise ActionError(f"agent on {svc.node} refused to {action} {svc.container}: HTTP {resp.status_code} {detail}")
+
+
+def _said(svc: ServiceConfig, resp: httpx.Response) -> str:
+    """A service's refusal, with the reason vramstoker sent it no token where it held one back (ADR-0036)."""
+    why = svc.token_withheld
+    return f"HTTP {resp.status_code} {resp.text[:200]}" + (f"; {why}" if why else "")
 
 
 def _reply[M: (ResidentActionReply, ResidentBusyReply)](resp: httpx.Response, model: type[M]) -> M | None:
@@ -204,7 +212,7 @@ async def warm_service(
             running = f"{busy.active} running" if busy else resp.text[:200]
             raise ActionError(f"{svc.id} is busy ({running}): nothing was done; retry after the work finishes", 409)
         if resp.status_code >= 400:
-            raise ActionError(f"{svc.id} {svc.warm_path}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} {svc.warm_path}: {_said(svc, resp)}")
         result.warmed = True
         reply = _reply(resp, ResidentActionReply)
         if reply is not None:
@@ -379,7 +387,7 @@ async def evict_resident(
             running = f"{busy.active} running" if busy else resp.text[:200]
             raise ActionError(f"{svc.id} is busy ({running}): nothing was done; retry after the work finishes", 409)
         if resp.status_code >= 400:
-            raise ActionError(f"{svc.id} {route}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} {route}: {_said(svc, resp)}")
 
     result = EvictResult(
         resident=resident.id,
@@ -453,7 +461,7 @@ async def _llama_unload(client: httpx.AsyncClient, svc: ServiceConfig, models: l
             raise ActionError(f"{svc.id} /models/unload of {model} failed: {exc}") from exc
         # Gone by itself since the poll (the router's own LRU, another client): that is what was wanted.
         if resp.status_code >= 400 and "model is not running" not in resp.text:
-            raise ActionError(f"{svc.id} /models/unload of {model}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} /models/unload of {model}: {_said(svc, resp)}")
 
 
 async def _ollama_keep_alive(
@@ -495,4 +503,4 @@ async def set_keep_alive(broker: Broker, resident: Resident, keep_alive: str | i
     except httpx.HTTPError as exc:
         raise ActionError(f"{svc.id} keep_alive for {resident.model} failed: {exc}") from exc
     if resp.status_code >= 400:
-        raise ActionError(f"{svc.id} keep_alive for {resident.model}: HTTP {resp.status_code} {resp.text[:200]}")
+        raise ActionError(f"{svc.id} keep_alive for {resident.model}: {_said(svc, resp)}")

@@ -37,6 +37,8 @@ services:
     environment:
       # DNS names vramstoker also answers to, besides IP addresses, localhost and private names (SECURITY.md).
       VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}
+      # Hosts outside your private network that may be sent a token over plain http (ADR-0036). Better: use https.
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}
       VRAMSTOKER_CONFIG: /etc/vramstoker/vramstoker.yaml
       VRAMSTOKER_POLICY: /etc/vramstoker/policy.yaml
       VRAMSTOKER_STATE_DIR: /var/lib/vramstoker
