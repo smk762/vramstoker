@@ -14,13 +14,19 @@
   "cortex-copy",
   "cortex-fs-copy",
   "cortex-private-import",
+  "cortex-read-copy",
   "cortex-util-copy",
+  "credential-plain-http",
   "data-path-join",
   "dockerfile-user-copy",
   "entrypoints-on-top",
   "handler-scans-all",
   "handrolled-health",
+  "http-middleware",
+  "inline-atomic-write",
+  "insightface-import",
   "inter-path-join",
+  "jsonl-splitlines",
   "missing-timeout",
   "model-call-bypass",
   "peer-url-fallback",
@@ -37,9 +43,51 @@
  ],
  "entries": [
   {
+   "rule": "cortex-read-copy",
+   "path": "src/vramstoker/broker/adapters/ollama.py",
+   "text": "def _parse_time(raw: str | None) -> datetime | None:",
+   "count": 1
+  },
+  {
    "rule": "cortex-util-copy",
    "path": "scripts/sync_brand.py",
    "text": "def file_hash(path: Path) -> str:",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/agent/app.py",
+   "text": "f\"{s.broker_url}/nodes\", json=body, headers={\"Authorization\": f\"Bearer {s.token}\"}, timeout=10.0",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/broker/actions.py",
+   "text": "headers={\"Authorization\": f\"Bearer {token}\"},",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/broker/config.py",
+   "text": "return {\"Authorization\": f\"Bearer {self._token}\"} if self._token else {}",
+   "count": 2
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/broker/config.py",
+   "text": "return {\"Authorization\": f\"Bearer {token}\"} if token else {}",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/broker/state.py",
+   "text": "return {\"Authorization\": f\"Bearer {token}\"} if token else {}",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "src/vramstoker/cli.py",
+   "text": "headers = {\"Authorization\": f\"Bearer {token}\"} if token else {}",
    "count": 1
   },
   {
