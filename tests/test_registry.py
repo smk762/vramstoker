@@ -1149,3 +1149,30 @@ def test_registrations_are_saved_through_a_private_file_of_their_own(tmp_path) -
     assert planted.read_text() == "someone else's"
     assert registry.path.stat().st_mode & 0o777 == 0o600
     assert sorted(p.name for p in tmp_path.iterdir()) == ["registrations.json", "registrations.tmp"]
+
+
+def test_pick_port_deduplicates_dual_stack_bindings() -> None:
+    from vramstoker.broker.registry import _pick_port
+
+    dual_single = ContainerEntry(
+        id="a" * 64,
+        name="app",
+        running=True,
+        ports=[
+            PortMap(private=8080, public=8080, ips=["0.0.0.0"]),
+            PortMap(private=8080, public=8080, ips=["::"]),
+        ],
+    )
+    assert _pick_port(dual_single, None, "hint") == (8080, None)
+
+    dual_with_debug = ContainerEntry(
+        id="b" * 64,
+        name="app-debug",
+        running=True,
+        ports=[
+            PortMap(private=8080, public=8080, ips=["0.0.0.0"]),
+            PortMap(private=8080, public=8080, ips=["::"]),
+            PortMap(private=9090, public=9090, ips=["127.0.0.1"]),
+        ],
+    )
+    assert _pick_port(dual_with_debug, None, "hint") == (8080, None)

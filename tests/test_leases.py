@@ -844,3 +844,20 @@ def test_loopback_guard_fails_closed_when_this_machine_only_attribute_is_missing
             {"rtx4060": node("rtx4060")},
             local=False,
         )
+
+
+def test_over_admissible_and_stalled_metrics_ignore_queued_leases() -> None:
+    broker = Broker(CONFIG.model_copy(update={"admission": "enforce"}))
+    broker.nodes["rtx4060"] = node("rtx4060", admissible=1000)
+    rec = broker.leases.request(
+        LeaseRequest(tenant="t", kind="train", vram_mb=5000, constraints=GpuConstraints(node="rtx4060"))
+    )
+    assert rec.state == "queued"
+    rec.fits = False
+    rec.stalled_at = datetime.now(UTC)
+
+    client = TestClient(create_app(broker=broker, poll=False))
+    metrics = client.get("/metrics").text
+    assert 'vramstoker_leases{kind="train",node="rtx4060",state="queued",tenant="t"} 1.0' in metrics
+    assert 'vramstoker_leases_over_admissible{kind="train"' not in metrics
+    assert 'vramstoker_leases_stalled{kind="train"' not in metrics
