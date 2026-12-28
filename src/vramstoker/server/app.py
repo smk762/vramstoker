@@ -182,10 +182,11 @@ class _BrokerCollector:
             key = (rec.node or "", rec.tenant, rec.kind, rec.state)
             count[key] = count.get(key, 0) + 1
             mb[key] = mb.get(key, 0) + rec.vram_mb
-            if rec.fits is False:
-                over[key[:3]] = over.get(key[:3], 0) + 1
-            if rec.stalled_at is not None:
-                stuck[key[:3]] = stuck.get(key[:3], 0) + 1
+            if rec.state == "granted":
+                if rec.fits is False:
+                    over[key[:3]] = over.get(key[:3], 0) + 1
+                if rec.stalled_at is not None:
+                    stuck[key[:3]] = stuck.get(key[:3], 0) + 1
         for key, n in count.items():
             leases.add_metric(list(key), n)
             lease_mb.add_metric(list(key), mb[key])
