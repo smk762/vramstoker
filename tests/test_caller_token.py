@@ -240,3 +240,12 @@ def test_create_leaves_no_partial_file_on_write_failure(tmp_path, monkeypatch):
         caller_token._create(target)
     assert not target.exists()
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad_name", ["", ".", "..", "../escape", "a/b", "a\\b", "/etc/passwd"])
+def test_state_file_rejects_paths_outside_state_dir(tmp_path, monkeypatch, bad_name):
+    from vramstoker.broker.caller_token import _state_file
+
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
+    assert _state_file(config(), bad_name) is None
+    assert _state_file(config(), "caller-token") == tmp_path.resolve() / "caller-token"

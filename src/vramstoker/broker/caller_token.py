@@ -57,7 +57,26 @@ class PairingToken(NamedTuple):
 
 def _state_file(config: BrokerConfig, name: str) -> Path | None:
     state_dir = declared.STATE_DIR.get() or config.state_dir
-    return Path(state_dir) / name if state_dir else None
+    if not state_dir:
+        return None
+    if (
+        not name
+        or name in (".", "..")
+        or "/" in name
+        or "\\" in name
+        or Path(name).is_absolute()
+        or Path(name).name != name
+    ):
+        return None
+    base = Path(state_dir).resolve()
+    candidate = base / name
+    if candidate.parent != base:
+        return None
+    if not candidate.is_symlink():
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(base) or resolved == base:
+            return None
+    return candidate
 
 
 def token_path(config: BrokerConfig, *, operator: bool = False) -> Path | None:
