@@ -268,7 +268,7 @@ def test_an_argus_iris_agent_is_restarted_when_the_new_one_reports_the_wrong_ver
     assert "ARGS stop iris-agent" in lines
     assert "ARGS start iris-agent" in lines
     assert "ARGS rm -f iris-agent" not in lines
-    assert any(line.startswith("ARGS stop vramstoker-agent") for line in lines)
+    assert "ARGS rm -f vramstoker-agent" in lines
 
 
 def test_an_argus_iris_agent_is_restarted_when_the_new_one_did_not_take_the_token(deploy) -> None:
@@ -285,7 +285,7 @@ def test_an_argus_iris_agent_is_restarted_when_the_new_one_did_not_take_the_toke
     assert "ARGS stop iris-agent" in lines
     assert "ARGS start iris-agent" in lines
     assert "ARGS rm -f iris-agent" not in lines
-    assert any(line.startswith("ARGS stop vramstoker-agent") for line in lines)
+    assert "ARGS rm -f vramstoker-agent" in lines
 
 
 def test_an_argus_iris_agent_with_its_token_in_its_environment_is_left_running(deploy) -> None:

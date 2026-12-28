@@ -100,7 +100,9 @@ fi
 # After old_agent is stopped, every later failure must put it back: otherwise the host is left with no working agent.
 restore_old_agent() {
   [ -n "$old_agent" ] || return 0
-  docker stop vramstoker-agent >/dev/null 2>&1 || true
+  # Remove the new container, not just stop it: a leftover name makes the next deploy and the
+  # restart runbook prefer vramstoker-agent over the iris-agent this rollback just put back.
+  docker rm -f vramstoker-agent >/dev/null 2>&1 || true
   docker start "$old_agent" >/dev/null || true
 }
 # Always a new container: the agent reads the file at start only, and compose does not see that it changed.
