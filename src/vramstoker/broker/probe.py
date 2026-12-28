@@ -217,29 +217,52 @@ async def probe(url: str, client: httpx.AsyncClient, *, timeout_s: float = 3.0) 
         tries.append("Check the name with `getent hosts <name>` (Linux) or `nslookup <name>` where the broker runs")
         out.hints.append(Hint(problem=f"The broker cannot find {host}.", try_=tries))
         return out
-    family, _, _, _, sockaddr = infos[0]
-    addr = sockaddr[0]
     addrs = sorted({i[4][0] for i in infos})
     out.steps.append(Step(step="resolve", ok=True, detail=f"{host} is {', '.join(addrs)}"))
+
+    candidates: list[tuple[int, str]] = []
+    seen_candidates: set[tuple[int, str]] = set()
+    for info in infos:
+        candidate = (info[0], info[4][0])
+        if candidate not in seen_candidates:
+            seen_candidates.add(candidate)
+            candidates.append(candidate)
+
+    deadline = loop.time() + timeout_s
+    family, addr = candidates[0]
+    last_exc: Exception | None = None
+    connected = False
+    for cand_family, cand_addr in candidates:
+        family, addr = cand_family, cand_addr
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            last_exc = TimeoutError()
+            break
+        try:
+            _, writer = await asyncio.wait_for(asyncio.open_connection(addr, port, family=family), remaining)
+            writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+            connected = True
+            break
+        except (TimeoutError, OSError) as exc:
+            last_exc = exc
+
     loopback = is_loopback_host(addr)
     out.broker_address = None if loopback else _source_address(family, addr, port)
 
-    try:
-        _, writer = await asyncio.wait_for(asyncio.open_connection(addr, port), timeout_s)
-        writer.close()
-        with contextlib.suppress(Exception):
-            await writer.wait_closed()
-    except TimeoutError:
-        out.steps.append(Step(step="connect", ok=False, detail=f"no answer from {addr}:{port} in {timeout_s:g}s"))
-        out.hints.append(_firewall(port, out.broker_address))
-        return out
-    except ConnectionRefusedError:
-        out.steps.append(Step(step="connect", ok=False, detail=f"{addr}:{port} refused the connection"))
-        out.hints.append(_refused(host, port, loopback, container))
-        return out
-    except OSError as exc:
-        out.steps.append(Step(step="connect", ok=False, detail=f"{addr}:{port}: {exc.strerror or exc}"))
-        if exc.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
+    if not connected:
+        if isinstance(last_exc, TimeoutError):
+            out.steps.append(Step(step="connect", ok=False, detail=f"no answer from {addr}:{port} in {timeout_s:g}s"))
+            out.hints.append(_firewall(port, out.broker_address))
+            return out
+        if isinstance(last_exc, ConnectionRefusedError):
+            out.steps.append(Step(step="connect", ok=False, detail=f"{addr}:{port} refused the connection"))
+            out.hints.append(_refused(host, port, loopback, container))
+            return out
+        assert isinstance(last_exc, OSError)
+        out.steps.append(Step(step="connect", ok=False, detail=f"{addr}:{port}: {last_exc.strerror or last_exc}"))
+        if last_exc.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH):
             out.hints.append(
                 Hint(
                     problem=f"The broker has no route to {addr}.",
