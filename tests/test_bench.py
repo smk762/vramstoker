@@ -75,12 +75,25 @@ def resident(ctx: int = 8192) -> Resident:
 class World:
     """A broker with one node, and an Ollama that records what it is sent and whether a lease covered it."""
 
+    info: dict = {  # qwen3:8b's, from a real /api/show
+        "general.architecture": "qwen3",
+        "qwen3.block_count": 36,
+        "qwen3.embedding_length": 4096,
+        "qwen3.attention.head_count": 32,
+        "qwen3.attention.head_count_kv": 8,
+        "qwen3.attention.key_length": 128,
+        "qwen3.attention.value_length": 128,
+        "qwen3.context_length": 40960,
+    }
+
     def __init__(self, monkeypatch, *, enforce: bool = False, **node_kw) -> None:
         monkeypatch.setenv(TOKEN, "tok")
         for name, value in (("SAMPLE_S", 0.005), ("SETTLE_S", 0.05), ("MIN_RUN_S", 0.0), ("LEASE_WAIT_S", 0.05)):
             monkeypatch.setattr(bench, name, value)
         self.generates: list[dict] = []
         self.uncovered = 0
+        self.ctx = 4096  # what the model was last loaded with
+        self.others: list[Resident] = []  # models loaded beside it
         cfg = BrokerConfig.model_validate(CONFIG | {"admission": "enforce" if enforce else "observe"})
         self.broker = Broker(cfg, client=httpx.AsyncClient(transport=httpx.MockTransport(self.ollama)))
         self.broker.nodes["rtx4060"] = node(**node_kw)
@@ -92,7 +105,13 @@ class World:
         self.broker.nodes["rtx4060"] = state.model_copy(
             update={
                 "last_seen": state.last_seen + timedelta(seconds=5),
-                "residents": [resident(state.residents[0].detail["context_length"] if state.residents else 4096)],
+                "residents": [
+                    resident(state.residents[0].detail["context_length"] if state.residents else self.ctx),
+                    *self.others,
+                ],
+                "services": [
+                    s.model_copy(update={"gpu_mb": 5790 if s.id == "ollama" else None}) for s in state.services
+                ],
                 "gpu": state.gpu.model_copy(update={"used_mb": 6800, "power_w": 110.0}),
             }
         )
@@ -109,8 +128,11 @@ class World:
                     "models": [{"name": MODEL, "size": 5000 * MIB, "digest": "abcdef0123456789", "details": details}]
                 },
             )
+        if path == "/api/show":
+            return httpx.Response(200, json={"model_info": self.info})
         assert path == "/api/generate"
         body = json.loads(request.content)
+        self.ctx = body["options"]["num_ctx"]
         self.generates.append(body)
         granted = [r for r in self.broker.leases.active() if r.tenant == bench.TENANT and r.state == "granted"]
         self.uncovered += not granted
@@ -152,7 +174,7 @@ async def test_a_benchmark_takes_a_lease_runs_the_workload_and_reports(monkeypat
     assert all("keep_alive" not in g for g in world.generates)
     assert (report["tokens_per_s"], len(report["runs"]), report["was_loaded"]) == (64.0, 3, False)
     assert report["load_s"] is not None and report["num_ctx"] == 4096
-    assert (report["model_vram_mb"], report["gpu_used_peak_mb"]) == (5600, 6800)
+    assert (report["model_vram_mb"], report["measured_vram_mb"], report["gpu_used_peak_mb"]) == (5600, 5790, 6800)
     assert (report["gpu"], report["runtime_version"], report["quantization"]) == ("RTX 4060", "0.9.1", "Q4_K_M")
     # The idle 18 W from before the runs is not the workload's.
     assert report["power_w"] == 110.0 and report["power_samples"] >= 1 and report["tokens_per_wh"] > 0
@@ -174,6 +196,73 @@ async def test_a_loaded_model_keeps_its_context_and_is_not_reloaded(monkeypatch)
     assert world.generates
     assert all(g["stream"] and g["options"]["num_ctx"] == 8192 for g in world.generates)
     assert (report["was_loaded"], report["load_s"], report["num_ctx"]) == (True, None, 8192)
+
+
+async def test_a_chosen_context_loads_the_model_with_it_and_leases_the_memory_it_takes(monkeypatch) -> None:
+    world = World(monkeypatch)
+    async with world.link() as link:
+        await link.post("/bench", json={"service": "ollama", "model": MODEL, "num_ctx": 16384})
+        report = (await world.finished(link))["current"]["report"]
+    assert {g["options"]["num_ctx"] for g in world.generates} == {16384} and report["num_ctx"] == 16384
+    (rec,) = [r for r in world.broker.leases.leases.values() if r.tenant == bench.TENANT]
+    # 36 layers x 8 heads x (128 + 128) x 2 bytes: 576 MiB per 4096 tokens, the first of which the margin covers.
+    assert rec.vram_mb == 5000 + bench.LOAD_MARGIN_MB + 3 * 576
+
+
+async def test_a_context_ollama_cannot_size_still_runs_and_says_so(monkeypatch) -> None:
+    world = World(monkeypatch)
+    world.info = {}
+    async with world.link() as link:
+        await link.post("/bench", json={"service": "ollama", "model": MODEL, "num_ctx": 16384})
+        report = (await world.finished(link))["current"]["report"]
+    assert any("did not say how much memory" in n for n in report["notes"])
+
+
+@pytest.mark.parametrize(
+    ("loaded", "num_ctx", "why"),
+    [(True, 16384, "does not reload a model in use"), (False, 65536, "40960 at most")],
+    ids=["loaded-with-another", "longer-than-the-model-takes"],
+)
+async def test_a_context_that_cannot_be_used_fails_before_any_lease_or_work(monkeypatch, loaded, num_ctx, why) -> None:
+    world = World(monkeypatch, loaded=loaded)
+    async with world.link() as link:
+        await link.post("/bench", json={"service": "ollama", "model": MODEL, "num_ctx": num_ctx})
+        current = (await world.finished(link))["current"]
+    assert current["state"] == "failed" and why in current["error"]
+    assert world.generates == [] and not world.broker.leases.leases
+
+
+async def test_a_container_that_holds_two_models_gives_no_measured_figure(monkeypatch) -> None:
+    world = World(monkeypatch)
+    world.others = [resident().model_copy(update={"id": "rtx4060/ollama/other", "model": "other"})]
+    async with world.link() as link:
+        await link.post("/bench", json={"service": "ollama", "model": MODEL})
+        report = (await world.finished(link))["current"]["report"]
+    assert (report["model_vram_mb"], report["measured_vram_mb"]) == (5600, None)
+    assert any("another model was loaded beside it" in n for n in report["notes"])
+
+
+def test_context_memory_counts_heads_per_layer_and_says_when_it_cannot_tell() -> None:
+    per_layer = World.info | {"qwen3.attention.head_count_kv": [8] * 18 + [0] * 18}
+    assert bench._context_mb(World.info, 4096) == 576
+    assert bench._context_mb(per_layer, 4096) == 288
+    assert bench._context_mb({"general.architecture": "x"}, 4096) is None
+
+
+def test_a_hybrid_model_is_asked_for_only_the_layers_that_cache() -> None:
+    """qwen3.6:35b-a3b's, from a real /api/show. On an RTX 3090 going from 4096 to 32768 took 588 MiB (Ollama 0.40.16)."""
+    info = {
+        "general.architecture": "qwen35moe",
+        "qwen35moe.block_count": 40,
+        "qwen35moe.embedding_length": 2048,
+        "qwen35moe.attention.head_count": 16,
+        "qwen35moe.attention.head_count_kv": 2,
+        "qwen35moe.attention.key_length": 256,
+        "qwen35moe.attention.value_length": 256,
+        "qwen35moe.full_attention_interval": 4,
+    }
+    assert bench._context_mb(info, 32768) == 640
+    assert bench._context_mb(info, 32768) - bench._context_mb(info, 4096) == 560
 
 
 async def test_a_benchmark_that_stays_queued_sends_the_service_no_work(monkeypatch) -> None:

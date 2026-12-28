@@ -16,14 +16,7 @@ def _parse_time(raw: str | None) -> datetime | None:
     if not raw:
         return None
     try:
-        # Ollama sends RFC 3339 with nanoseconds; Python takes microseconds at most.
-        head, dot, tail = raw.partition(".")
-        if dot:
-            # Only the leading run: the digits of a "-07:00" offset are not part of the fraction.
-            digits = tail[: len(tail) - len(tail.lstrip("0123456789"))]
-            zone = tail[len(digits) :]
-            raw = f"{head}.{digits[:6]}{zone}"
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(raw)  # Ollama sends nanoseconds: it drops what is past microseconds
     except ValueError:
         return None
     return parsed if parsed.tzinfo else None

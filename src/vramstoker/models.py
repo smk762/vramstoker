@@ -173,6 +173,9 @@ class ServiceState(BaseModel):
     queue_running: int | None = None
     queue_pending: int | None = None
     available: list[str] | None = None  # Ollama: pulled; vLLM, SGLang: served; None: cannot say
+    # What the agent measures its container holding on this GPU (NVML), models and runtime together. None: no
+    # `container` set, or the agent could not say.
+    gpu_mb: int | None = None
     need_mb: int | None = None  # VRAM it takes warm: its configured warm_mb, else the most vramstoker has seen it hold
     room_mb: int | None = None  # the most it can get beside what the node can never free (NodeLedger.held_mb)
     # need_mb > room_mb (#40): admission can never make room for it on this node, whatever it evicts.

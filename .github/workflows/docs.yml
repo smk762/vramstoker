@@ -1,0 +1,16 @@
+name: Docs
+on:
+  push:
+    branches: [dev, main]
+    tags: ["v*"]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    uses: smk762/argus-ci/.github/workflows/docs-check.yml@0c81df89e7b32c9f5f852e0219a509ff81d7998f # v1.6.0
+    secrets:
+      denylist: ${{ secrets.DOCS_DENYLIST }} # optional; unset = no private terms

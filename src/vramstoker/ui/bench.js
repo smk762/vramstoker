@@ -66,7 +66,9 @@ function renderReport(r) {
     tile("Speed", num(r.tokens_per_s, 1), "tokens per second, median"),
     tile("First token", num(r.ttft_s, 2, " s"), "median"),
     tile("Load", r.was_loaded ? "–" : num(r.load_s, 1, " s"), r.was_loaded ? "it was already loaded" : "from disk into VRAM"),
-    tile("Model VRAM", gb(r.model_vram_mb), r.partial_offload ? "part of it is on the CPU" : `card peak ${gb(r.gpu_used_peak_mb)}`),
+    tile("Model VRAM", gb(r.measured_vram_mb ?? r.model_vram_mb), r.partial_offload ? "part of it is on the CPU"
+      : r.measured_vram_mb == null ? `as Ollama reports it, card peak ${gb(r.gpu_used_peak_mb)}`
+        : `measured, Ollama reports ${gb(r.model_vram_mb)}`),
     tile("Power", num(r.power_w, 0, " W"), r.power_w == null ? "not reported" : `whole card, ${r.power_samples} samples`),
     tile("Efficiency", num(r.tokens_per_wh, 0), "tokens per watt-hour"),
   );
@@ -79,7 +81,7 @@ function renderHistory(reports) {
   $("#bench-rows").replaceChildren(...reports.map((r) => el("tr", {},
     el("td", { text: r.model }), el("td", { text: `${r.gpu ?? "–"} (${r.node})` }),
     el("td", { class: "num", text: num(r.tokens_per_s, 1) }), el("td", { class: "num", text: num(r.ttft_s, 2, " s") }),
-    el("td", { class: "num", text: gb(r.model_vram_mb) }), el("td", { class: "num", text: num(r.power_w, 0, " W") }),
+    el("td", { class: "num", text: gb(r.measured_vram_mb ?? r.model_vram_mb) }), el("td", { class: "num", text: num(r.power_w, 0, " W") }),
     el("td", { class: "num", text: num(r.tokens_per_wh, 0) }), el("td", { text: new Date(r.started_at).toLocaleString() }))));
 }
 
@@ -118,11 +120,12 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!hasToken("caller") && !(await askToken("caller"))) return; // the token dialog was cancelled
   const [service, model] = JSON.parse(target.value);
+  const ctx = $("#bench-ctx").value;
   runBtn.disabled = true;
   failed = null;
   try {
     const res = await authedFetch(api("bench"), { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ service, model }) }, { kind: "caller" });
+      body: JSON.stringify({ service, model, num_ctx: ctx ? Number(ctx) : null }) }, { kind: "caller" });
     if (!res) return;
     running = res.ok; // until a read says otherwise
     if (!res.ok) {

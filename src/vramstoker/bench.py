@@ -9,7 +9,9 @@ operator (``POST /bench``); the code is the same, talking to the broker's own ro
 What it sends the service: ``GET /api/version`` and ``/api/tags`` before the lease (reads the broker's own poll makes
 too, and only for a model the broker already lists as pulled), then, under the lease, ``POST /api/generate`` with the
 fixed prompt. It pulls nothing and sends no ``keep_alive``. A model that is loaded is run with the context it was
-loaded with, so the benchmark does not make Ollama reload it; one that is not is loaded with :data:`DEFAULT_CTX`.
+loaded with, so the benchmark does not make Ollama reload it; one that is not is loaded with the context the request
+names (ADR-0035), else :data:`DEFAULT_CTX`. For a named context it also reads ``POST /api/show`` before the lease, to
+ask for the memory that context takes.
 
 VRAM and power come from the broker's view of the node (``GET /nodes/{name}``), one sample per broker poll. Runs
 repeat until :data:`MIN_RUN_S` of generation, so that a fast card still gets a few power samples. Power is the whole
@@ -49,7 +51,7 @@ DEFAULT_CTX = 4096
 SEED = 42
 MIN_RUNS, MAX_RUNS = 3, 12
 MIN_RUN_S = 30.0
-# What a model that is not loaded is asked for beyond its file size: context and compute buffers.
+# What a model that is not loaded is asked for beyond its file size: a context of DEFAULT_CTX and compute buffers.
 LOAD_MARGIN_MB = 1024
 QUEUE_TIMEOUT_S = 300.0
 LEASE_TTL_S = 60.0
@@ -70,6 +72,12 @@ class BenchError(RuntimeError):
 class BenchRequest(BaseModel):
     service: str = Field(max_length=200, description="A service id from GET /services; an Ollama for now.")
     model: str = Field(max_length=200, description="A model that service has pulled.")
+    num_ctx: int | None = Field(
+        None,
+        ge=512,
+        le=4_194_304,
+        description="The context length to load the model with. Left out: the one it is loaded with, else 4096.",
+    )
 
 
 class BenchTarget(BaseModel):
@@ -114,6 +122,11 @@ class BenchReport(BaseModel):
     tokens_per_s: float = Field(description="Median over the runs.")
     ttft_s: float = Field(description="Median over the runs.")
     model_vram_mb: int | None = Field(None, description="The most VRAM the model held, as its service reports it.")
+    measured_vram_mb: int | None = Field(
+        None,
+        description="What the agent last measured the service's container holding (NVML) with this model alone in it: "
+        "weights, context and the runtime's own memory. None when that could not be told; a note says why.",
+    )
     gpu_used_peak_mb: int | None = Field(None, description="The most VRAM in use on the card, whoever held it.")
     partial_offload: bool | None = Field(None, description="Ollama split the model between GPU and CPU.")
     power_w: float | None = Field(None, description="Mean draw of the whole card over the runs; None if unreported.")
@@ -186,6 +199,8 @@ class _Sampler:
         self._seen: datetime | None = None
         self.power: list[float] = []
         self.model_vram_mb: int | None = None
+        self.measured_vram_mb: int | None = None
+        self.shared = False  # another model was loaded beside this one, so the container's memory is not this model's
         self.gpu_used_mb: int | None = None
         self.partial_offload: bool | None = None
         self.num_ctx: int | None = None
@@ -208,7 +223,18 @@ class _Sampler:
                 self.model_vram_mb = max(self.model_vram_mb or 0, r.vram_mb)
                 self.partial_offload = r.detail.get("partial_offload", self.partial_offload)
                 self.num_ctx = r.detail.get("context_length", self.num_ctx)
+                self._measure(state)
         return True
+
+    def _measure(self, state: NodeState) -> None:
+        """The agent's figure for the container, while this model is the only one in it. The last one counts, not the
+        largest: the agent samples on its own clock, so the first can still show what was there before the load."""
+        if sum(r.service == self._service for r in state.residents) > 1:
+            self.shared = True
+            return
+        gpu_mb = next((s.gpu_mb for s in state.services if s.id == self._service), None)
+        if gpu_mb:
+            self.measured_vram_mb = gpu_mb
 
     async def run(self) -> None:
         await self.read(power=False)  # the poll before the runs: its power reading is not the workload's
@@ -221,6 +247,34 @@ class _Sampler:
         end = time.monotonic() + SETTLE_S
         while time.monotonic() < end and not await self.read(power=False):
             await asyncio.sleep(SAMPLE_S)
+
+
+def _context_mb(info: dict, num_ctx: int) -> int | None:
+    """The memory a context of *num_ctx* takes, from a model's GGUF metadata: a 16-bit key and value per layer and
+    token, Ollama's default. A hybrid model (``full_attention_interval`` n) keeps them in every nth layer only; its other
+    layers hold a state of fixed size. An upper bound for models that keep less in another way (sliding windows, a
+    quantised cache). None when the metadata does not say."""
+    arch = info.get("general.architecture")
+    try:
+        layers, heads = int(info[f"{arch}.block_count"]), int(info[f"{arch}.attention.head_count"])
+        kv_heads = info.get(f"{arch}.attention.head_count_kv") or heads  # some models give one per layer
+        caching = layers // max(1, int(info.get(f"{arch}.full_attention_interval") or 1))
+        per_layer = sum(map(int, kv_heads)) if isinstance(kv_heads, list) else int(kv_heads) * caching
+        width = int(info[f"{arch}.embedding_length"]) // heads
+        key = int(info.get(f"{arch}.attention.key_length") or width)
+        value = int(info.get(f"{arch}.attention.value_length") or width)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    return per_layer * (key + value) * 2 * num_ctx // MIB
+
+
+async def _model_info(service: httpx.AsyncClient, base_url: str, model: str, headers: dict) -> dict:
+    """The model's metadata, empty when Ollama does not give it. A read: it loads nothing."""
+    with contextlib.suppress(httpx.HTTPError, ValueError, AttributeError):
+        resp = await service.post(f"{base_url}/api/show", json={"model": model}, headers=headers)
+        info = resp.json().get("model_info") if resp.status_code == 200 else None
+        return info if isinstance(info, dict) else {}
+    return {}
 
 
 async def _generate(
@@ -404,12 +458,30 @@ async def run_bench(
         version = (await _get(service, f"{base_url}/api/version", "version", headers=headers)).json().get("version")
     notes: list[str] = []
 
-    num_ctx = (resident.detail.get("context_length") if resident else DEFAULT_CTX) or None
+    loaded_ctx = resident.detail.get("context_length") if resident else None
+    if resident and req.num_ctx and loaded_ctx != req.num_ctx:
+        raise BenchError(
+            f"{req.model} is loaded with context {loaded_ctx or 'unknown'}: a benchmark does not reload a model in use. "
+            f"Unload it first, or run without a context length"
+        )
+    num_ctx = req.num_ctx or (loaded_ctx if resident else DEFAULT_CTX) or None
     if resident:
         vram_mb = model_mb = resident.vram_mb
     else:
         model_mb = size_mb or None
         vram_mb = size_mb + LOAD_MARGIN_MB if size_mb else 0
+        if vram_mb and req.num_ctx and req.num_ctx != DEFAULT_CTX:
+            info = await _model_info(service, base_url, req.model, headers)
+            longest = info.get(f"{info.get('general.architecture')}.context_length")
+            if isinstance(longest, int) and req.num_ctx > longest:
+                raise BenchError(f"{req.model} takes a context of {longest} at most, not {req.num_ctx}")
+            context_mb = _context_mb(info, req.num_ctx)
+            if context_mb is None:
+                notes.append(
+                    "Ollama did not say how much memory this context takes, so the lease may have asked for less."
+                )
+            else:
+                vram_mb += max(0, context_mb - (_context_mb(info, DEFAULT_CTX) or 0))
         if not size_mb:
             notes.append("Ollama gave no size for the model, so the lease declared no footprint.")
     say("asking for a lease")
@@ -500,6 +572,16 @@ async def run_bench(
             "No power reading: the card or driver reports none, the agent is older than 0.8.0, or the runs ended "
             "between two polls."
         )
+    if sampler.measured_vram_mb is None:
+        notes.append(
+            "No measured VRAM for the model: "
+            + (
+                "another model was loaded beside it."
+                if sampler.shared
+                else "the service has no `container` in the config, the agent could not read it, or the runs ended "
+                "between two polls."
+            )
+        )
     if sampler.partial_offload:
         notes.append("Ollama split the model between GPU and CPU: it does not fit in VRAM here, so it runs slower.")
     return BenchReport(
@@ -523,6 +605,7 @@ async def run_bench(
         tokens_per_s=round(statistics.median(r.tokens_per_s for r in runs), 2),
         ttft_s=round(statistics.median(r.ttft_s for r in runs), 3),
         model_vram_mb=sampler.model_vram_mb,
+        measured_vram_mb=sampler.measured_vram_mb,
         gpu_used_peak_mb=sampler.gpu_used_mb,
         partial_offload=sampler.partial_offload,
         power_w=power_w,
@@ -593,6 +676,7 @@ def summary(report: BenchReport) -> list[str]:
         f"  first token    {report.ttft_s:.2f} s",
         f"  load           {'already loaded' if report.was_loaded else f'{report.load_s:.1f} s'}",
         f"  model VRAM     {gb(report.model_vram_mb)} at context {report.num_ctx or 'unknown'}",
+        f"  measured VRAM  {gb(report.measured_vram_mb)}",
         f"  card VRAM peak {gb(report.gpu_used_peak_mb)}",
     ]
     if report.power_w is not None:

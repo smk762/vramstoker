@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import structlog
+from argus_cortex.net import is_loopback_host
 
 import vramstoker
 from vramstoker import declared
@@ -46,16 +47,6 @@ _ANY = {"0.0.0.0", "::", ""}  # noqa: S104 - compared with, never bound
 
 def enabled() -> bool:
     return declared.is_on(declared.ZEROCONF)
-
-
-def is_loopback(host: str) -> bool:
-    """Whether *host*, as given to ``serve --host``, is this machine only."""
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False  # a host name: it resolves to whatever the operator pointed it at
 
 
 def txt_records(name: str) -> dict[str, str]:
@@ -80,7 +71,7 @@ def plan(host: str, port: int) -> Advertisement | None:
     """The advertisement for a broker listening on *host*:*port*, or ``None`` when there should be none."""
     if not enabled():
         return None
-    if is_loopback(host):
+    if is_loopback_host(host):
         log.warning("zeroconf_not_advertised", reason="the broker listens on a loopback address", host=host)
         return None
     name = declared.ZEROCONF_NAME.get() or socket.gethostname().split(".")[0] or "vramstoker"

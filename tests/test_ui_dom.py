@@ -512,6 +512,9 @@ def test_the_benchmark_tab_starts_a_run_with_the_caller_token_and_shows_the_brok
         history: document.getElementById("bench-history").hidden, posts: requests.filter(([m]) => m === "POST") };
     """
     got = dashboard(tmp_path, script, modules=("bench.js",), bench=view)
+    measured = report | {"measured_vram_mb": 5837}
+    again = dashboard(tmp_path, script, modules=("bench.js",), bench=view | {"current": None, "reports": [measured]})
+    assert again["tiles"][3] == ["Model VRAM", "5.7 GB", "measured, Ollama reports 5.5 GB"]
     assert got["before"] == {"option": "qwen3:8b · ollama on gpu0 (loaded)", "report": False}
     assert got["posts"] == [["POST", "bench"]]
     assert got["title"] == "qwen3:8b · 8.2B · Q4_K_M"
@@ -519,7 +522,7 @@ def test_the_benchmark_tab_starts_a_run_with_the_caller_token_and_shows_the_brok
         ["Speed", "64.0", "tokens per second, median"],
         ["First token", "0.21 s", "median"],
         ["Load", "3.4 s", "from disk into VRAM"],
-        ["Model VRAM", "5.5 GB", "card peak 6.6 GB"],
+        ["Model VRAM", "5.5 GB", "as Ollama reports it, card peak 6.6 GB"],
         ["Power", "–", "not reported"],  # never 0 W for a card with no sensor
         ["Efficiency", "–", "tokens per watt-hour"],
     ]
@@ -657,6 +660,23 @@ def test_the_benchmark_tab_keeps_reading_after_a_failed_read(tmp_path: Path, sta
     got = dashboard(tmp_path, script, modules=("bench.js",), bench=idle)
     assert got["down"] == [True, True, "Could not read the benchmark state: network"]
     assert got["up"] == [False, "Run the benchmark", False, ""]
+
+
+@pytest.mark.parametrize(("typed", "sent"), [("", None), ("32768", 32768)])
+def test_the_benchmark_tab_sends_the_context_length_that_was_typed(
+    tmp_path: Path, typed: str, sent: int | None
+) -> None:
+    view = {"targets": [{"service": "ollama", "node": "gpu0", "model": "m", "loaded": False}], "reports": []}
+    script = f"""
+      const bodies = [], real = globalThis.fetch;
+      globalThis.fetch = (url, init) => {{ if (init?.body) bodies.push(JSON.parse(init.body)); return real(url, init); }};
+      document.getElementById("bench-ctx").value = {json.dumps(typed)};
+      document.getElementById("bench-form").dispatch("submit");
+      await settle();
+      return bodies;
+    """
+    got = dashboard(tmp_path, script, modules=("bench.js",), bench=view)
+    assert got == [{"service": "ollama", "model": "m", "num_ctx": sent}]
 
 
 def test_a_benchmark_that_could_not_start_leaves_its_button_usable(tmp_path: Path) -> None:

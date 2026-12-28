@@ -159,6 +159,13 @@
                 first, which can push an idle one out; one that is loaded runs with the context it already has.</span>
               <select id="bench-target" name="target" required aria-describedby="bench-target-hint"></select>
             </div>
+            <div class="field">
+              <label for="bench-ctx">Context length (optional)</label>
+              <span class="hint" id="bench-ctx-hint">In tokens, for a model that is not loaded: 4096 if left empty. A
+                longer context takes more VRAM. Unload a loaded model first to try another length.</span>
+              <input id="bench-ctx" name="ctx" type="number" min="512" max="4194304" step="1" inputmode="numeric"
+                aria-describedby="bench-ctx-hint">
+            </div>
             <button type="submit" class="btn" id="bench-run" data-act="bench">Run the benchmark</button>
           </form>
           <p class="meta" id="bench-none" hidden>Nothing to benchmark yet: no Ollama service that is up has a pulled
