@@ -173,8 +173,9 @@ class Agent:
         if text:
             self._pid_cgroup[pid] = (procfs.container_id_from_cgroup(text), procfs.cgroup_v2_path(text))
             return self._pid_cgroup[pid]
-        # A read that raced the process's start is retried next poll; keep the last good mapping meanwhile.
-        return self._pid_cgroup.get(pid, (None, None))
+        # Never keep a stale mapping across a failed read: a reused PID would otherwise be attributed to the old container.
+        self._pid_cgroup.pop(pid, None)
+        return (None, None)
 
     async def poll_once(self) -> NodeSnapshot:
         self._poll_docker_error = None

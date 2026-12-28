@@ -180,6 +180,19 @@ async def test_a_reused_pid_is_mapped_from_its_current_cgroup(host) -> None:
     assert reused.container is None and reused.container_id is None
 
 
+async def test_failed_cgroup_read_drops_cached_pid_mapping(host) -> None:
+    proc, _ = host
+    docker = FakeDocker()
+    agent = make_agent(host, docker)
+    snap = await agent.poll_once()
+    assert next(p for p in snap.processes if p.pid == 100).container == "imagegen_comfyui"
+    (proc / "100" / "cgroup").unlink()
+    snap = await agent.poll_once()
+    missing = next(p for p in snap.processes if p.pid == 100)
+    assert missing.container is None and missing.container_id is None
+    assert 100 not in agent._pid_cgroup
+
+
 async def test_nvml_failure_keeps_the_container_and_cgroup_caches(host) -> None:
     docker = FakeDocker()
     agent = make_agent(host, docker)
