@@ -131,7 +131,7 @@ case "$*" in
   *" up "*) exit "${{STUB_UP_EXIT:-0}}" ;;
 esac
 """
-    curl = '#!/usr/bin/env bash\necho "{\\"version\\": \\"0.0.0\\", \\"actions_enabled\\": $STUB_ACTIONS}"\n'
+    curl = '#!/usr/bin/env bash\necho "{\\"version\\": \\"${STUB_VERSION:-0.0.0}\\", \\"actions_enabled\\": $STUB_ACTIONS}"\n'
     for name, body in {"docker": docker, "curl": curl}.items():
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
@@ -252,6 +252,40 @@ def test_an_argus_iris_agent_is_not_removed_when_replacement_fails_to_start(depl
     assert "ARGS stop iris-agent" in lines
     assert "ARGS start iris-agent" in lines
     assert "ARGS rm -f iris-agent" not in lines
+
+
+def test_an_argus_iris_agent_is_restarted_when_the_new_one_reports_the_wrong_version(deploy) -> None:
+    """A version mismatch after iris-agent was stopped must put iris-agent back, not leave the host with neither."""
+    run, _ = deploy
+    done, calls = run(
+        VRAMSTOKER_AGENT_TOKEN=TOKEN,
+        STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0",
+        STUB_AGENT_NAME="iris-agent",
+        STUB_VERSION="9.9.9",
+    )
+    assert done.returncode == 1 and "expected" in done.stderr
+    lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
+    assert "ARGS stop iris-agent" in lines
+    assert "ARGS start iris-agent" in lines
+    assert "ARGS rm -f iris-agent" not in lines
+    assert any(line.startswith("ARGS stop vramstoker-agent") for line in lines)
+
+
+def test_an_argus_iris_agent_is_restarted_when_the_new_one_did_not_take_the_token(deploy) -> None:
+    """A token the new agent refuses after iris-agent was stopped must put iris-agent back."""
+    run, _ = deploy
+    done, calls = run(
+        actions="false",
+        VRAMSTOKER_AGENT_TOKEN=TOKEN,
+        STUB_AGENT_ENV="IRIS_AGENT_NODE=gpu0",
+        STUB_AGENT_NAME="iris-agent",
+    )
+    assert done.returncode == 1 and "did not take its token" in done.stderr
+    lines = [line for line in calls.splitlines() if line.startswith("ARGS ")]
+    assert "ARGS stop iris-agent" in lines
+    assert "ARGS start iris-agent" in lines
+    assert "ARGS rm -f iris-agent" not in lines
+    assert any(line.startswith("ARGS stop vramstoker-agent") for line in lines)
 
 
 def test_an_argus_iris_agent_with_its_token_in_its_environment_is_left_running(deploy) -> None:
