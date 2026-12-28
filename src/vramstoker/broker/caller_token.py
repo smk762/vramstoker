@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 import structlog
+from argus_cortex.fs import PathRefused, safe_name
 
 from vramstoker import declared
 from vramstoker.broker.config import BrokerConfig
@@ -57,7 +58,17 @@ class PairingToken(NamedTuple):
 
 def _state_file(config: BrokerConfig, name: str) -> Path | None:
     state_dir = declared.STATE_DIR.get() or config.state_dir
-    return Path(state_dir) / name if state_dir else None
+    if not state_dir:
+        return None
+    try:
+        segment = safe_name(name, label="state_file")
+    except PathRefused:
+        return None
+    base = Path(state_dir).resolve()
+    candidate = base / segment
+    if not candidate.is_symlink() and not candidate.resolve().is_relative_to(base):
+        return None
+    return candidate
 
 
 def token_path(config: BrokerConfig, *, operator: bool = False) -> Path | None:
