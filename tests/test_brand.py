@@ -301,3 +301,19 @@ def test_sync_refuses_symlinked_intermediate_directories(tmp_path: Path, monkeyp
         sync_brand.sync(cortex, repo2)
     assert list(outside2.iterdir()) == []
     assert not (repo2 / sync_brand.LOCK).exists()
+
+
+def test_sync_replaces_symlinked_lock_without_overwriting_target(tmp_path: Path) -> None:
+    cortex = _cortex(tmp_path)
+    repo = tmp_path / "vramstoker"
+    repo.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text("keep\n", encoding="utf-8")
+    lock_path = repo / sync_brand.LOCK
+    lock_path.symlink_to(outside)
+
+    sync_brand.sync(cortex, repo)
+
+    assert outside.read_text(encoding="utf-8") == "keep\n"
+    assert not lock_path.is_symlink() and lock_path.is_file()
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["name"] == "argus-brand"
