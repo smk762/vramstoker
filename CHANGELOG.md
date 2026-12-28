@@ -15,6 +15,13 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
   ([how](docs/operating.md#addresses-outside-your-private-network)). Otherwise those nodes and services refuse vramstoker,
   and their error says which host to list.
 
+### Fixed
+
+- Evicting a server that spans several cards of one machine (vLLM with tensor parallelism, a llama.cpp split) is
+  confirmed only when the memory is back on every card. Before, only the card its service is listed under was checked,
+  so an eviction could be reported as confirmed with another card still full (#370). The cards' nodes must share one
+  `agent_url`; an Ollama that spreads over several cards is still checked on its own card only.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

@@ -300,4 +300,4 @@ def _node(free_mb: int) -> NodeState:
 def test_an_unknown_footprint_never_confirms_a_free(vram_mb: int, freed: bool) -> None:
     """Free memory that merely held steady is not evidence: with no footprint, half of it is nothing."""
     r = Resident(id="rtx4060/xtts", node="rtx4060", service="xtts", source=ResidentSource.ARGUS_HTTP, vram_mb=vram_mb)
-    assert _freed(_node(4000), _node(4500), r) is freed
+    assert _freed(_node(4000), _node(4500), r.vram_mb) is freed
