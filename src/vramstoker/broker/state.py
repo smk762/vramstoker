@@ -615,18 +615,30 @@ class Broker:
         from vramstoker.broker.actions import ActionError, evict_resident  # noqa: PLC0415 - actions imports this module
 
         failed: list[str] = []
-        confirmed: list[str] = []  # what the plan did not reach (lease gone, task cancelled) is neither
+        confirmed: list[str] = []  # not reached, or skipped because a lease is on it now, is neither
         cancelled = False
         try:
             for i, rid in enumerate(resident_ids):
                 rec = self.leases.leases.get(lease_id)
                 if rec is None or rec.state != "queued":
                     break  # released, expired or refused meanwhile: evicting more would free memory for nobody
+                # In-use residents are excluded only when the plan is made. A lease granted since (a resume,
+                # or a request served ahead that fits at full footprint) has not started work, so evict_resident's
+                # busy check would not save its model. Idle-kill re-checks leases.in_use the same way.
+                resident = next((r for r in self.residents() if r.id == rid), None)
+                if resident is not None and self.leases.in_use(resident):
+                    log.info("admission_evict_called_off", lease=lease_id, resident=rid)
+                    continue
                 try:
                     result = await evict_resident(self, rid, reason=f"admission: lease {lease_id}")
                 except ActionError as exc:
                     log.warning("admission_evict_failed", lease=lease_id, resident=rid, error=str(exc))
                     failed.append(rid)
+                    if exc.sent:
+                        # The stop call already went out and may still complete (a read timeout, or a refresh that
+                        # failed after it). Record it so residency restarts the service once room is free, the same
+                        # as an unconfirmed stop that returned.
+                        self.stopped[exc.sent] = lease_id
                 except Exception:
                     # Not a refusal but a fault (transport, a bug): nothing says this resident or the rest of the
                     # plan was freed, so none of them may count as room. Nobody awaits this task: end it here.
