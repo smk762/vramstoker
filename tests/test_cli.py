@@ -252,3 +252,25 @@ def test_bench_sends_the_caller_token_the_broker_reads(tmp_path, monkeypatch, in
             os.environ.pop(name, None)
     assert seen == [f"Bearer {sent}"], result.output
     assert "from-file" not in result.output
+
+
+def test_bench_clients_wait_longer_than_httpx_default(monkeypatch) -> None:
+    """Lease waits and a cold model load outlast httpx's 5s default; the CLI clients must say so."""
+    timeouts: list[object] = []
+    real = httpx.AsyncClient
+
+    def broker(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"targets": []})
+
+    def capture(**kw):
+        timeouts.append(kw.get("timeout"))
+        return real(transport=httpx.MockTransport(broker), **kw)
+
+    monkeypatch.setattr(httpx, "AsyncClient", capture)
+    result = CliRunner().invoke(app, ["bench"])
+    assert timeouts, result.output
+    for timeout in timeouts:
+        assert timeout is not None, "bench left a client on httpx's 5s default"
+        read = timeout.read if isinstance(timeout, httpx.Timeout) else timeout
+        assert read is None or read > 5
+    assert "nothing to benchmark" in result.output
