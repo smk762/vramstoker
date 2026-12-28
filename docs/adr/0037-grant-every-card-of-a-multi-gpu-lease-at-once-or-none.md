@@ -36,8 +36,8 @@ the other is busy.
    and a waiting job still holds cards it cannot use.
 3. **A group id that ties single-card leases together.** Old replies stay as they are, but heartbeat, expiry, yield and
    release then need rules for a group that is only partly alive.
-4. **Hold a free card back without a limit**, as the queue does now. The large job always gets its turn, but one long job
-   on the other card keeps the free one idle throughout.
+4. **Hold a free card back without a limit**, as the queue does now. The large job always gets its turn, but one long
+   job on the other card keeps the free one idle throughout.
 5. **Never hold a card back.** No card idles, but a steady flow of small jobs can keep the large one waiting for ever.
 
 ## Decision
