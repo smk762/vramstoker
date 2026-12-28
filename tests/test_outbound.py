@@ -43,7 +43,7 @@ def _tokens(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("VRAMSTOKER_AGENT_READ_TOKEN", raising=False)
     monkeypatch.setenv("VRAMSTOKER_AGENT_TOKEN", "agent-tok")
     monkeypatch.setenv("TEST_LLM_TOKEN", "llm-tok")
-    monkeypatch.setattr(outbound, "_told", set())
+    monkeypatch.setattr(outbound, "_told", type(outbound._told)())
 
 
 @pytest.mark.parametrize(
@@ -100,6 +100,19 @@ def test_no_token_goes_anywhere_else_over_plain_http(url: str) -> None:
         assert outbound.bearer("s3cret", url) == {} == outbound.bearer("s3cret", url)
     assert [e["event"] for e in logs] == ["token_withheld"], "said once, not on every poll"
     assert "s3cret" not in str(logs)
+
+
+def test_the_withheld_log_does_not_keep_every_host_forever() -> None:
+    outbound._told.clear()
+    n = 400
+    for i in range(n):
+        assert outbound.bearer("tok", f"http://host{i}.example.com:9") == {}
+    assert len(outbound._told) < n
+    # A host still in the window is not logged again; one that fell out of it is.
+    with structlog.testing.capture_logs() as logs:
+        outbound.bearer("tok", "http://host399.example.com:9")
+        outbound.bearer("tok", "http://host0.example.com:9")
+    assert [e["event"] for e in logs] == ["token_withheld"]
 
 
 def test_a_listed_host_gets_its_token_at_the_listed_port_only(monkeypatch: pytest.MonkeyPatch) -> None:
