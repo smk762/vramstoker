@@ -97,21 +97,47 @@ if [ -n "$old_agent" ]; then
   docker stop "$old_agent" >/dev/null
   echo "stopped the $old_agent container while starting vramstoker-agent"
 fi
+# After old_agent is stopped, every later failure must put it back: otherwise the host is left with no working agent.
+restore_old_agent() {
+  [ -n "$old_agent" ] || return 0
+  # Remove the new container, not just stop it: a leftover name makes the next deploy and the
+  # restart runbook prefer vramstoker-agent over the iris-agent this rollback just put back.
+  docker rm -f vramstoker-agent >/dev/null 2>&1 || true
+  docker start "$old_agent" >/dev/null || true
+}
 # Always a new container: the agent reads the file at start only, and compose does not see that it changed.
 if ! docker compose --progress quiet -p "$project" -f "$repo/deploy/agent.compose.yaml" up -d --no-build --force-recreate vramstoker-agent; then
   if [ -n "$old_agent" ]; then
     echo "vramstoker-agent failed to start: leaving $old_agent intact and restarting it" >&2
-    docker start "$old_agent" >/dev/null || true
+    restore_old_agent
   fi
   exit 1
 fi
 
-health=$(wait_health "http://$(local_ip):9110/health" 60)
+if ! health=$(wait_health "http://$(local_ip):9110/health" 60); then
+  if [ -n "$old_agent" ]; then
+    echo "vramstoker-agent did not become healthy: leaving $old_agent intact and restarting it" >&2
+    restore_old_agent
+  fi
+  exit 1
+fi
 version=$(json_get version <<<"$health")
-[ "$version" = "$VRAMSTOKER_TAG" ] || { echo "agent reports $version, expected $VRAMSTOKER_TAG" >&2; exit 1; }
+if [ "$version" != "$VRAMSTOKER_TAG" ]; then
+  echo "agent reports $version, expected $VRAMSTOKER_TAG" >&2
+  if [ -n "$old_agent" ]; then
+    echo "leaving $old_agent intact and restarting it" >&2
+    restore_old_agent
+  fi
+  exit 1
+fi
 # A token the agent could not use (a file it refuses) leaves it healthy but unable to act or announce itself.
 if [ -n "$token" ] && [ "$(json_get actions_enabled <<<"$health")" != true ]; then
-  echo "the agent did not take its token from $VRAMSTOKER_AGENT_SECRETS_DIR/token: see docker logs vramstoker-agent" >&2; exit 1
+  echo "the agent did not take its token from $VRAMSTOKER_AGENT_SECRETS_DIR/token: see docker logs vramstoker-agent" >&2
+  if [ -n "$old_agent" ]; then
+    echo "leaving $old_agent intact and restarting it" >&2
+    restore_old_agent
+  fi
+  exit 1
 fi
 if [ -n "$old_agent" ]; then
   docker rm -f "$old_agent" >/dev/null

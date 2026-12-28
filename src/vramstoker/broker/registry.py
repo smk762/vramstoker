@@ -750,15 +750,15 @@ class Registry:
                 else "config"
             )
             if isinstance(s, OperatorService):
-                row["admin_token"] = bool(s.headers())
+                row["admin_token"] = s.has_token
                 entry = next((e for e in self.inventory.get(s.node, []) if e.name == s.container), None)
                 row["managed"] = entry.managed if entry else None
             elif isinstance(s, RegisteredService):
                 reg = self.tenants.get(s.tenant)
                 row["lapsed"] = bool(reg and self.lapsed(reg))
-                row["admin_token"] = bool(s.headers())
+                row["admin_token"] = s.has_token
             else:
-                row["admin_token"] = bool(s.headers()) if s.token_env else None
+                row["admin_token"] = s.has_token if s.token_env else None
                 entry = next((e for e in self.inventory.get(s.node, []) if e.name == s.container), None)
                 row["managed"] = entry.managed if entry else None
             out.append(row)

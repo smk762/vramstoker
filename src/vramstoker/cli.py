@@ -179,7 +179,18 @@ def bench(
     except ModuleNotFoundError:
         typer.echo("bench needs the server extra: pip install 'vramstoker[server]'", err=True)
         raise typer.Exit(1) from None
-    from vramstoker.bench import BenchError, BenchRequest, BenchView, run_bench, summary  # noqa: PLC0415
+    from vramstoker import outbound  # noqa: PLC0415
+    from vramstoker.bench import (  # noqa: PLC0415
+        SERVICE_TIMEOUT,
+        BenchError,
+        BenchRequest,
+        BenchView,
+        run_bench,
+        summary,
+    )
+
+    # Lease polls wait LEASE_WAIT_S + 30; listing and heartbeats use the client default.
+    broker_timeout = httpx.Timeout(60.0, connect=5.0)
 
     async def listed(link: httpx.AsyncClient) -> None:
         view = BenchView.model_validate((await link.get("/bench")).raise_for_status().json())
@@ -191,8 +202,14 @@ def bench(
 
     async def main() -> None:
         token = _caller_token(config)
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
-        async with httpx.AsyncClient(base_url=broker.rstrip("/"), headers=headers) as link, httpx.AsyncClient() as svc:
+        if token and (why := outbound.withheld(broker)):
+            typer.echo(f"benchmark not started: {why}", err=True)
+            raise typer.Exit(1)
+        headers = outbound.bearer(token, broker)
+        async with (
+            httpx.AsyncClient(base_url=broker.rstrip("/"), headers=headers, timeout=broker_timeout) as link,
+            httpx.AsyncClient(timeout=SERVICE_TIMEOUT) as svc,
+        ):
             if not service or not model:
                 return await listed(link)
             report = await run_bench(
@@ -207,6 +224,9 @@ def bench(
         asyncio.run(main())
     except BenchError as exc:
         typer.echo(f"benchmark failed: {exc}", err=True)
+        raise typer.Exit(1) from None
+    except httpx.TimeoutException as exc:
+        typer.echo(f"the broker at {broker} timed out: {exc}", err=True)
         raise typer.Exit(1) from None
     except httpx.HTTPError as exc:
         typer.echo(f"the broker at {broker} did not answer: {exc}", err=True)

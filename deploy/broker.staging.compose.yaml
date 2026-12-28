@@ -41,6 +41,8 @@ services:
       VRAMSTOKER_REPORT_ONLY: "1"
       VRAMSTOKER_AGENT_READ_TOKEN: ${VRAMSTOKER_AGENT_READ_TOKEN:-}
       VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}
+      # Hosts outside your private network that may be sent a token over plain http (ADR-0036). Better: use https.
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}
       ARGUS_PEER: vramstoker-staging
       ARGUS_ENV_FILE: "off"     # never the suite file: it holds production's tokens
 

@@ -17,7 +17,7 @@ import httpx
 import structlog
 from argus_cortex import utc_now
 
-from vramstoker import agent_read, declared
+from vramstoker import agent_read, declared, outbound
 from vramstoker.broker.adapters import Adapter, ServiceReading, build_adapter
 from vramstoker.broker.adapters.base import unreachable
 from vramstoker.broker.adapters.openai_server import SLEEP_ROUTES
@@ -321,14 +321,15 @@ class Broker:
         token = declared.AGENT_READ_TOKEN.get()
         if not token and (agent_token := declared.named(self.config.agent_token_env)):
             token = agent_read.read_token(agent_token)
-        return {"Authorization": f"Bearer {token}"} if token else {}
+        return outbound.bearer(token, agent_url or self.config.nodes[name].agent_url)
 
     async def _fetch_snapshot(self, name: str, cfg: NodeConfig) -> tuple[NodeSnapshot | None, str | None]:
         try:
             headers = self._read_headers(name, cfg.agent_url)
             resp = await self._client.get(f"{cfg.agent_url}/snapshot", headers=headers)
             if resp.status_code == 401:
-                how = (
+                why = outbound.withheld(cfg.agent_url)
+                how = why or (
                     f"the broker's {self.config.agent_token_env} is not this agent's"
                     if headers
                     else f"the broker sends it none: set {self.config.agent_token_env} on the broker, and for a node "
@@ -362,6 +363,8 @@ class Broker:
                 log.warning("service_read_failed", service=sid, error=failed.error)
             return failed
         self._read_failures.pop(sid, None)
+        if not reading.up and (why := adapter.service.token_withheld):  # else its 401 reads as a wrong token
+            reading.error = f"{reading.error or 'not up'}; {why}"
         return reading
 
     async def _poll_node(self, name: str, cfg: NodeConfig) -> NodeState:

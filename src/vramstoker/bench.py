@@ -251,13 +251,15 @@ class _Sampler:
 
 def _context_mb(info: dict, num_ctx: int) -> int | None:
     """The memory a context of *num_ctx* takes, from a model's GGUF metadata: a 16-bit key and value per layer and
-    token, Ollama's default. An upper bound for models that keep less (sliding windows, a quantised cache). None when
-    the metadata does not say."""
+    token, Ollama's default. A hybrid model (``full_attention_interval`` n) keeps them in every nth layer only; its other
+    layers hold a state of fixed size. An upper bound for models that keep less in another way (sliding windows, a
+    quantised cache). None when the metadata does not say."""
     arch = info.get("general.architecture")
     try:
         layers, heads = int(info[f"{arch}.block_count"]), int(info[f"{arch}.attention.head_count"])
         kv_heads = info.get(f"{arch}.attention.head_count_kv") or heads  # some models give one per layer
-        per_layer = sum(map(int, kv_heads)) if isinstance(kv_heads, list) else int(kv_heads) * layers
+        caching = layers // max(1, int(info.get(f"{arch}.full_attention_interval") or 1))
+        per_layer = sum(map(int, kv_heads)) if isinstance(kv_heads, list) else int(kv_heads) * caching
         width = int(info[f"{arch}.embedding_length"]) // heads
         key = int(info.get(f"{arch}.attention.key_length") or width)
         value = int(info.get(f"{arch}.attention.value_length") or width)

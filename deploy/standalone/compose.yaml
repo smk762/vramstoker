@@ -42,6 +42,7 @@ services:
       - vramstoker-state:/var/lib/vramstoker        # registrations, the Manage tab's entries and the tokens
     environment:
       VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}   # hosts outside your network that may be sent a token over plain http
       VRAMSTOKER_HOST: ${VRAMSTOKER_BIND:-127.0.0.1}
       VRAMSTOKER_PORT: ${VRAMSTOKER_PORT:-8120}
       VRAMSTOKER_CONFIG: /etc/vramstoker/vramstoker.yaml
@@ -75,6 +76,7 @@ services:
       - /sys/fs/cgroup:/sys/fs/cgroup:ro
     environment:
       VRAMSTOKER_ALLOWED_HOSTS: ${VRAMSTOKER_ALLOWED_HOSTS:-}   # extra DNS names to answer to (SECURITY.md)
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}   # hosts outside your network that may be sent a token over plain http
       VRAMSTOKER_AGENT_HOST: 127.0.0.1  # never VRAMSTOKER_BIND; vramstoker.yaml's agent_url is this address too
       VRAMSTOKER_AGENT_PORT: ${VRAMSTOKER_AGENT_PORT:-9110}
       VRAMSTOKER_AGENT_NODE: gpu0       # must match the node name in vramstoker.yaml

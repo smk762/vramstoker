@@ -12,11 +12,10 @@ the model, ComfyUI ``POST /free`` (all its models: it is one resident), and an a
 external service, vLLM, SGLang or a single-model llama.cpp server has no such route: one configured with
 ``evict_by: stop`` is freed by having its node's agent stop its container, a vLLM or SGLang configured with
 ``evict_by: sleep`` is put to sleep with its own route and woken by a warm or a lease (ADR-0031), and every other is
-refused. A busy
-resident is refused with 409, never interrupted. vramstoker then re-polls the node until the memory is back by the agent's
-NVML view, and reports what the resident still holds: an unloaded
-service often keeps its CUDA context (modernbert, about 94 MB) or allocator cache (Miso, about 2 GB), which only a
-container restart returns.
+refused. A busy resident is refused with 409, never interrupted. vramstoker then re-polls until the memory is back by
+the agent's NVML view, on every card of that machine the server spans, and reports what the resident still holds: an
+unloaded service often keeps its CUDA context (modernbert, about 94 MB) or allocator cache (Miso, about 2 GB), which
+only a container restart returns.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ import structlog
 from argus_cortex.gpu_wire import ResidentActionReply, ResidentBusyReply
 from pydantic import BaseModel, ValidationError
 
-from vramstoker import declared
+from vramstoker import declared, outbound
 from vramstoker.broker.adapters.openai_server import SleepRefused
 from vramstoker.broker.config import RegisteredService, ServiceConfig
 from vramstoker.broker.resident_facts import RESIDUAL_SLACK_MB, no_unload, on_gpu, sleepable
@@ -112,10 +111,12 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
         raise ActionError(
             f"cannot {action} {svc.container}: {broker.config.agent_token_env} is not set on the broker", 503
         )
+    if why := outbound.withheld(node.agent_url):
+        raise ActionError(f"cannot {action} {svc.container}: {why}", 409)
     try:
         resp = await broker.client.post(
             f"{node.agent_url}/containers/{quote(svc.container, safe='')}/{action}",
-            headers={"Authorization": f"Bearer {token}"},
+            headers=outbound.bearer(token, node.agent_url),
             timeout=httpx.Timeout(10.0, read=AGENT_ACTION_TIMEOUT_S),
         )
     except httpx.ReadTimeout as exc:
@@ -134,6 +135,12 @@ async def container_action(broker: Broker, svc: ServiceConfig, action: Literal["
         # Not every refusal is the agent's own JSON object: a proxy's list, string or null body is shown as text.
         detail = body.get("detail") if isinstance(body, dict) else resp.text[:200]
         raise ActionError(f"agent on {svc.node} refused to {action} {svc.container}: HTTP {resp.status_code} {detail}")
+
+
+def _said(svc: ServiceConfig, resp: httpx.Response) -> str:
+    """A service's refusal, with the reason vramstoker sent it no token where it held one back (ADR-0036)."""
+    why = svc.token_withheld
+    return f"HTTP {resp.status_code} {resp.text[:200]}" + (f"; {why}" if why else "")
 
 
 def _reply[M: (ResidentActionReply, ResidentBusyReply)](resp: httpx.Response, model: type[M]) -> M | None:
@@ -211,7 +218,7 @@ async def warm_service(
             running = f"{busy.active} running" if busy else resp.text[:200]
             raise ActionError(f"{svc.id} is busy ({running}): nothing was done; retry after the work finishes", 409)
         if resp.status_code >= 400:
-            raise ActionError(f"{svc.id} {svc.warm_path}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} {svc.warm_path}: {_said(svc, resp)}")
         result.warmed = True
         reply = _reply(resp, ResidentActionReply)
         if reply is not None:
@@ -319,13 +326,40 @@ async def _refresh(broker: Broker, node: str) -> NodeState:
         raise ActionError(str(exc), 404) from None
 
 
-def _freed(before: NodeState, now: NodeState, resident: Resident) -> bool:
-    """NVML confirms it: the GPU's free memory rose by at least half of what the resident held. A service's own word
+def _freed(before: NodeState, now: NodeState, held_mb: int) -> bool:
+    """NVML confirms it: the GPU's free memory rose by at least half of what the resident held there. A service's own word
     (Ollama dropping the model from /api/ps, a model_state of unloaded) is not enough: its runner may still hold it.
     No footprint to measure against (0 MB) confirms nothing: half of nothing is met by free memory merely holding."""
-    if not (now.reachable and before.gpu and now.gpu) or resident.vram_mb <= 0:
+    if not (now.reachable and before.gpu and now.gpu) or held_mb <= 0:
         return False
-    return now.gpu.free_mb - before.gpu.free_mb >= resident.vram_mb / 2
+    return now.gpu.free_mb - before.gpu.free_mb >= held_mb / 2
+
+
+CONTEXT_SHARE = 0.1  # a card holding less than this share of what the resident's own card does: only a CUDA context
+
+
+def _other_cards(broker: Broker, svc: ServiceConfig, resident: Resident) -> dict[str, int]:
+    """{node: MB} of the other cards *svc*'s container holds memory on: a vLLM with tensor parallelism, a llama.cpp
+    split. A service names one node, so elsewhere its processes show as an unclaimed ``process`` resident.
+
+    Only nodes read through the same agent are the same machine. An Ollama's share is left out: its container may hold
+    several models there, and nothing says which model a card's memory is."""
+    own = broker.config.nodes.get(resident.node)
+    if own is None or not svc.container or resident.source == ResidentSource.OLLAMA:
+        return {}
+    shares = {}
+    for name, cfg in broker.config.nodes.items():
+        state = broker.nodes.get(name)
+        if state is None or cfg.agent_url != own.agent_url or cfg.gpu == own.gpu:
+            continue
+        held = sum(
+            r.vram_mb
+            for r in state.residents
+            if r.source == ResidentSource.PROCESS and r.detail.get("container") == svc.container
+        )
+        if held > resident.vram_mb * CONTEXT_SHARE:
+            shares[name] = held
+    return shares
 
 
 async def evict_resident(
@@ -354,6 +388,9 @@ async def evict_resident(
     if resident.busy:
         raise ActionError(f"{resident_id} is busy: nothing was done; retry after the work finishes", 409)
     action, route, body = _plan(svc, resident, mode)
+    # Every card it spans has to give its memory back, each measured from a fresh figure like the resident's own.
+    spans = {name: await _refresh(broker, name) for name in _other_cards(broker, svc, resident)}
+    shares = {name: mb for name, mb in _other_cards(broker, svc, resident).items() if name in spans}
 
     resp: httpx.Response | None = None
     if action == "stop":
@@ -386,7 +423,7 @@ async def evict_resident(
             running = f"{busy.active} running" if busy else resp.text[:200]
             raise ActionError(f"{svc.id} is busy ({running}): nothing was done; retry after the work finishes", 409)
         if resp.status_code >= 400:
-            raise ActionError(f"{svc.id} {route}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} {route}: {_said(svc, resp)}")
 
     result = EvictResult(
         resident=resident.id,
@@ -412,7 +449,9 @@ async def evict_resident(
         while True:
             state = await _refresh(broker, resident.node)
             now = next((r for r in state.residents if r.id == resident.id), None)
-            if _freed(baseline, state, resident) or time.monotonic() - started >= confirm_s:
+            unfreed = [name for name, mb in shares.items() if not _freed(spans[name], await _refresh(broker, name), mb)]
+            confirmed = _freed(baseline, state, resident.vram_mb) and not unfreed
+            if confirmed or time.monotonic() - started >= confirm_s:
                 break
             await asyncio.sleep(poll_s)
     except ActionError as exc:
@@ -422,7 +461,7 @@ async def evict_resident(
         raise
     result.waited_s = round(time.monotonic() - started, 1)
     result.after_mb = now.vram_mb if now else 0
-    result.confirmed = _freed(baseline, state, resident)
+    result.confirmed = confirmed
     if now is not None and result.model_state is None:
         result.model_state = now.detail.get("model_state")
     # The service took the call: what it holds now is its floor until it loads something again, confirmed or not.
@@ -442,6 +481,8 @@ async def evict_resident(
             result.detail = f"{result.residual_mb} MB still held (CUDA context or allocator cache): a restart frees it"
     else:
         result.detail = f"memory not seen back after {confirm_s:g}s ({result.after_mb} of {result.before_mb} MB held)"
+        if unfreed:
+            result.detail += f"; its memory on {', '.join(unfreed)} was not seen back"
     log.info("resident_evicted", **result.model_dump())
     return result
 
@@ -466,7 +507,7 @@ async def _llama_unload(client: httpx.AsyncClient, svc: ServiceConfig, models: l
             raise ActionError(f"{svc.id} /models/unload of {model} failed: {exc}") from exc
         # Gone by itself since the poll (the router's own LRU, another client): that is what was wanted.
         if resp.status_code >= 400 and "model is not running" not in resp.text:
-            raise ActionError(f"{svc.id} /models/unload of {model}: HTTP {resp.status_code} {resp.text[:200]}")
+            raise ActionError(f"{svc.id} /models/unload of {model}: {_said(svc, resp)}")
 
 
 async def _ollama_keep_alive(
@@ -508,4 +549,4 @@ async def set_keep_alive(broker: Broker, resident: Resident, keep_alive: str | i
     except httpx.HTTPError as exc:
         raise ActionError(f"{svc.id} keep_alive for {resident.model} failed: {exc}") from exc
     if resp.status_code >= 400:
-        raise ActionError(f"{svc.id} keep_alive for {resident.model}: HTTP {resp.status_code} {resp.text[:200]}")
+        raise ActionError(f"{svc.id} keep_alive for {resident.model}: {_said(svc, resp)}")
