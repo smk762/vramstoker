@@ -33,7 +33,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 from prometheus_client.core import GaugeMetricFamily
 
 import vramstoker
-from vramstoker import agent_read, declared, guards
+from vramstoker import agent_read, declared, guards, outbound
 from vramstoker.agent import procfs
 from vramstoker.agent.docker import DEFAULT_SOCKET, MANAGE_LABEL, ContainerInfo, DockerClient, DockerError, label_true
 from vramstoker.agent.nvml import NvmlSampler, Sample
@@ -271,10 +271,13 @@ class Agent:
     async def announce(self, client: httpx.AsyncClient) -> bool:
         """Tell the broker this node exists (POST /nodes). False when the broker refused or could not be reached."""
         s = self.settings
+        if why := outbound.withheld(s.broker_url or ""):
+            log.warning("announce_withheld", broker=s.broker_url, reason=why)
+            return False
         body = {"name": s.node, "agent_url": s.advertise_url, "port": s.port, "gpu": s.gpu}
         try:
             resp = await client.post(
-                f"{s.broker_url}/nodes", json=body, headers={"Authorization": f"Bearer {s.token}"}, timeout=10.0
+                f"{s.broker_url}/nodes", json=body, headers=outbound.bearer(s.token, s.broker_url), timeout=10.0
             )
         except httpx.HTTPError as exc:
             log.warning(

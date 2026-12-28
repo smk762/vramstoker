@@ -17,7 +17,7 @@ from argus_cortex.peers import PEER_NAME_PATTERN
 from argus_cortex.server import env_flag
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
-from vramstoker import declared
+from vramstoker import declared, outbound
 
 DEFAULT_HEADROOM_MB = 512
 
@@ -114,8 +114,20 @@ class ServiceConfig(BaseModel):
     def headers(self) -> dict[str, str]:
         # Stripped: a trailing newline makes an illegal header, and the client's error for that quotes the token into
         # the service's ``error`` on the read routes.
-        token = declared.named(self.token_env) if self.token_env else ""
-        return {"Authorization": f"Bearer {token}"} if token else {}
+        return outbound.bearer(self._bearer_token(), self.base_url)
+
+    def _bearer_token(self) -> str | None:
+        return (declared.named(self.token_env) if self.token_env else "") or None
+
+    @property
+    def has_token(self) -> bool:
+        """It has a token to send, whether or not its address may be sent one (:attr:`token_withheld`)."""
+        return bool(self._bearer_token())
+
+    @property
+    def token_withheld(self) -> str | None:
+        """Why this service's token is not sent to it (ADR-0036); None when it is, or when there is none."""
+        return outbound.withheld(self.base_url) if self.has_token else None
 
     @field_validator("base_url")
     @classmethod
@@ -150,8 +162,8 @@ class RegisteredService(ServiceConfig):
     def pending(self) -> bool:
         return not self.approved
 
-    def headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"} if self._token else {}
+    def _bearer_token(self) -> str | None:
+        return self._token
 
     def with_token(self, token: str | None) -> RegisteredService:
         self._token = token
@@ -189,8 +201,8 @@ class OperatorService(ServiceConfig):
             raise ValueError("base_url's port must be a number from 0 to 65535") from None
         return v.rstrip("/")
 
-    def headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"} if self._token else {}
+    def _bearer_token(self) -> str | None:
+        return self._token
 
     def with_token(self, token: str | None) -> OperatorService:
         self._token = token

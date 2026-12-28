@@ -10,7 +10,8 @@ argus-cortex and keeps its name.
 the environment (ADR-0011). So a variable in a file shared by a host's services cannot change what either one does.
 
 **Not here:** what only compose or ``scripts/deploy/`` reads (``deploy/.env.example``, the scripts' headers), and what
-argus-cortex reads itself (``ARGUS_ENV_FILE``, ``ARGUS_PEER``, ``ARGUS_BUILD``). ``cli.py`` spells its options'
+argus-cortex reads itself (``ARGUS_ENV_FILE``, ``ARGUS_PEER``, ``ARGUS_BUILD``, and ``ARGUS_PLAIN_HTTP_KEY_HOSTS``,
+which it also takes from the suite file: ADR-0036). ``cli.py`` spells its options'
 variables out, because ``vramstoker version`` runs on an install without argus-cortex; ``tests/test_declared.py`` keeps
 them the same as these.
 """

@@ -45,7 +45,7 @@ from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
 from pydantic import BaseModel, Field, ValidationError
 
 import vramstoker
-from vramstoker import declared, guards
+from vramstoker import declared, guards, outbound
 from vramstoker.bench import BenchHost, BenchRequest, BenchView, run_bench
 from vramstoker.bench import targets as bench_targets
 from vramstoker.broker.actions import ActionError, EvictMode, EvictResult, WarmResult, evict_resident, warm_service
@@ -543,7 +543,7 @@ def create_app(
             link = httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://127.0.0.1",
-                headers={"Authorization": f"Bearer {declared.named(config.caller_token_env)}"},
+                headers=outbound.bearer(declared.named(config.caller_token_env), "http://127.0.0.1"),
             )
             async with link:
                 return await run_bench(link, broker.client, req, service_headers=svc.headers(), on_stage=on_stage)

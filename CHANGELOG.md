@@ -5,6 +5,16 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
+### Security
+
+- No token is sent over plain `http://` to a public address or a public DNS name any more: not the agent token, a
+  service's token or the caller token of `vramstoker bench` (ADR-0036). Fleets on private addresses, single-label
+  names or `.local`, `.lan`, `.internal` and `.home.arpa` names need no change. **If your broker, agents or services use
+  another name over `http://`, a tailnet's `*.ts.net` included, use https or list each host in
+  `ARGUS_PLAIN_HTTP_KEY_HOSTS` before you upgrade**
+  ([how](docs/operating.md#addresses-outside-your-private-network)). Otherwise those nodes and services refuse vramstoker,
+  and their error says which host to list.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
