@@ -38,6 +38,11 @@ nodes:
 
 A service sits on one node: give each card's Ollama or ComfyUI instance its own entry under `services`.
 
+For a server that spans both cards (vLLM with tensor parallelism, a llama.cpp split), list it under one of them. Its
+memory on the other card shows there as a `process` resident that no lease can evict. Evicting the server is confirmed
+only when both cards have their memory back, provided the two nodes share one `agent_url`. An Ollama that spreads
+over both cards is checked on its own card only. This was tested with simulated cards, not yet on two real ones.
+
 `VRAMSTOKER_AGENT_GPU` matters only for an agent that announces itself to the broker (`VRAMSTOKER_BROKER_URL`). An announcement
 names one node and one GPU, so a two-card host that announces itself runs two agents, with different
 `VRAMSTOKER_AGENT_NODE`, `VRAMSTOKER_AGENT_GPU` and `VRAMSTOKER_AGENT_PORT` values.
