@@ -202,12 +202,34 @@ def test_bench_stops_before_it_sends_the_caller_token_to_a_public_broker(monkeyp
     assert "caller-tok" not in result.output
 
 
-def test_no_other_module_writes_an_authorization_header() -> None:
-    def writes(node: ast.AST) -> bool:
-        keys = node.keys if isinstance(node, ast.Dict) else []
-        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
-            keys = [node.slice]
-        return any(isinstance(k, ast.Constant) and str(k.value).lower() == "authorization" for k in keys)
+def _authorization_name(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and str(node.value).lower() == "authorization"
 
+
+def _writes_authorization(node: ast.AST) -> bool:
+    """Whether *node* names the Authorization header in a write or a header-shaped construction."""
+    if _authorization_name(node):
+        return True
+    return isinstance(node, ast.keyword) and (node.arg or "").lower() == "authorization"
+
+
+def test_no_other_module_writes_an_authorization_header() -> None:
     trees = {str(p.relative_to(SRC)): ast.parse(p.read_text(encoding="utf-8")) for p in SRC.rglob("*.py")}
-    assert {name for name, tree in trees.items() if any(map(writes, ast.walk(tree)))} == {"outbound.py"}
+    assert {name for name, tree in trees.items() if any(map(_writes_authorization, ast.walk(tree)))} == {"outbound.py"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'headers = {"Authorization": token}',
+        'headers["Authorization"] = token',
+        "headers = dict(Authorization=token)",
+        'headers.setdefault("Authorization", token)',
+        'headers.add("authorization", token)',
+        'headers.update({"Authorization": token})',
+        'pairs = [("Authorization", token)]',
+    ],
+)
+def test_the_authorization_guard_flags_common_write_patterns(source: str) -> None:
+    tree = ast.parse(source)
+    assert any(map(_writes_authorization, ast.walk(tree))), source
