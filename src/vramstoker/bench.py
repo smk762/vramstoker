@@ -346,11 +346,16 @@ async def _lease(broker: httpx.AsyncClient, req: LeaseRequest, say: Stage) -> tu
                 )
             say(f"queued: {status.reason or 'waiting for the GPU'}")
             lease_id = status.lease_id
-            status = parsed(
-                await broker.get(
-                    f"/leases/{status.lease_id}", params={"wait_s": LEASE_WAIT_S}, timeout=LEASE_WAIT_S + 30
+            try:
+                status = parsed(
+                    await broker.get(
+                        f"/leases/{status.lease_id}", params={"wait_s": LEASE_WAIT_S}, timeout=LEASE_WAIT_S + 30
+                    )
                 )
-            )
+            except (httpx.HTTPError, BenchError):
+                # The lease id is known: give it up now, not when the broker's liveness timers notice.
+                await _release(broker, lease_id, "cancelled", detail="the queue poll failed")
+                raise
     except httpx.HTTPError as exc:
         raise BenchError(f"the broker did not answer: {type(exc).__name__}: {exc}") from exc
     except asyncio.CancelledError:
