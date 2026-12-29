@@ -64,10 +64,12 @@ the same time, and the hold starts again. `0` never holds. Single-card leases re
 
 **Refusals.** A request for more cards than any machine has, or for more memory than its cards could ever give, is
 `refused` with the reason. It is not granted without a node, as an unplaceable single-card request is today: the caller
-would take that for permission to use the cards.
+would take that for permission to use the cards. A `resume` of a multi-card lease (`constraints.gpus > 1`) without
+`constraints.nodes` is refused with `422` rather than guessing cards.
 
 **Restart.** A `resume` names its cards in `constraints.nodes`, which cortex's client fills from the grant. Without them
-the broker would guess, and could book the lease against the wrong cards.
+the broker would guess and could book the lease against the wrong cards, so a multi-card `resume` omitting
+`constraints.nodes` is refused with `422`.
 
 **Admission modes.** `observe` grants at once, as ever. `fits` is true only if every card had room, and
 `admissible_mb` is the smallest of them. The log says how long `enforce` would have held a free card back
