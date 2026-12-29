@@ -795,6 +795,40 @@ def test_the_manage_tab_says_when_the_broker_cannot_be_reached(tmp_path: Path) -
     assert got["up"] == [False, ""]
 
 
+def test_pasting_a_health_url_into_the_host_form_strips_the_health_suffix(tmp_path: Path) -> None:
+    script = """
+      const bodies = [];
+      const plain = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        if (init?.body) bodies.push([init.method, new URL(url).pathname, JSON.parse(init.body)]);
+        return plain(url, init);
+      };
+      document.querySelector("#add-host").click();
+      const form = document.querySelector("#host-form");
+      form.elements.name.value = "gpu1";
+      form.elements.host.value = "http://gpu1:9100/health";
+      form.elements.host.dispatch("change");
+      form.elements.host.reportValidity = () => true;
+      form.elements.port.reportValidity = () => true;
+      document.querySelector("#host-test").click();
+      await settle();
+      form.dispatch("submit");
+      await settle();
+      return bodies;
+    """
+    operator = {"nodes": [], "services": [], "config_file": {"nodes": [], "services": []}}
+    got = dashboard(
+        tmp_path,
+        script,
+        modules=("manage.js",),
+        operator=operator,
+        **{"operator/probe": {"ok": True, "status": 200, "steps": [], "hints": [], "docs": []}, "operator/nodes/gpu1": {}},
+    )
+    assert got[0] == ["POST", "/operator/probe", {"url": "http://gpu1:9100/health"}]
+    assert got[1][:2] == ["PUT", "/operator/nodes/gpu1"]
+    assert got[1][2]["agent_url"] == "http://gpu1:9100"
+
+
 def test_a_dialogs_checkbox_is_not_stretched_like_its_text_fields() -> None:
     css = (resources.files("vramstoker") / "ui" / "app.css").read_text(encoding="utf-8")
     assert not re.search(r"(?m)^dialog input\s*[,{]", css)

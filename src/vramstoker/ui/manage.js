@@ -261,8 +261,11 @@ const nodeDlg = $("#host-dialog");
 for (const dlg of [svcDlg, nodeDlg]) dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close("cancel"));
 const nodeForm = $("#host-form");
 acceptPastedUrl(nodeForm, null);
-const nodeAgentUrl = () =>
-  joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, nodeForm.dataset.base ?? "");
+function nodeAgentUrl() {
+  let base = nodeForm.dataset.base ?? "";
+  if (base.endsWith("/health")) base = base.slice(0, -"/health".length);
+  return joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, base);
+}
 function openNode(row = null) {
   nodeForm.reset();
   nodeForm.dataset.editing = row ? row.name : "";
