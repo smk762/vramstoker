@@ -564,9 +564,11 @@ async def run_bench(
         outcome, failure = "cancelled", "the benchmark was stopped"
         raise
     finally:
-        for task in (beat, watch):
-            if task is not None:
-                task.cancel()
+        pending = [task for task in (beat, watch) if task is not None]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.shield(asyncio.gather(*pending, return_exceptions=True))
         await asyncio.shield(_release(broker, lease.lease_id, outcome, peak_mb=sampler.model_vram_mb, detail=failure))
 
     tokens = sum(r.tokens for r in runs)

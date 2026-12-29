@@ -389,6 +389,14 @@ def test_release_notes_are_the_versions_changelog_section() -> None:
     assert "## [Unreleased]" in (ROOT / "CHANGELOG.md").read_text()
 
 
+def test_image_arm64_installs_the_cleanup_trap_before_compose_up() -> None:
+    """A failed `docker compose up` must still dump logs and tear the stack down."""
+    script = _runs(_load(WORKFLOWS / "ci.yml")["jobs"]["image-arm64"])
+    trap = script.find("trap 'docker compose logs broker; docker compose down -v' EXIT")
+    up = script.find("docker compose up -d --pull never broker")
+    assert trap != -1 and up != -1 and trap < up
+
+
 def test_changelog_has_no_duplicate_headings_within_a_version() -> None:
     lines = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     version = None
