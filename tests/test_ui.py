@@ -469,7 +469,9 @@ def test_leaving_the_page_cancels_the_waiting_reconnect() -> None:
             "console.log(JSON.stringify([scheduledBeforeHide, scheduledAfterHide, streams.length]));",
         ]
     )
-    assert subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == "[1,0,1]"
+    assert (
+        subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout.strip() == "[1,0,1]"
+    )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run app.js's colour code")
