@@ -6,14 +6,16 @@
 #
 # The images are large: about 36 GB (vLLM v0.35.0) and 60 GB (SGLang v1.0.1) on disk once unpacked.
 #
-# Both listen on 127.0.0.1 only. Keep it so for vLLM: sleep mode needs VLLM_SERVER_DEV_MODE=1, which turns on
-# development routes that no API key covers. Because any local user or host-network container can reach 127.0.0.1,
-# the vllm profile is safe only on a single-user host with no untrusted local processes or containers; on a shared
-# host, isolate it on a dedicated Docker network reachable only by the broker container instead of publishing to
-# loopback. A broker on this machine's host network (deploy/standalone/) reaches them
-# there; in vramstoker.yaml:
+# For vLLM, sleep mode needs VLLM_SERVER_DEV_MODE=1, which turns on development routes that no API key covers.
+# To avoid exposing those routes to other local users or host-network containers by default, the vllm service
+# attaches to a dedicated internal Docker network (`vllm-internal`) and does not publish port 8000 to the host.
+# Join the broker container to `vllm-internal` (reachable at http://vllm:8000), or—only on a single-user host with
+# no untrusted local processes—uncomment `ports` on `vllm` to publish it on 127.0.0.1.
+# SGLang listens on 127.0.0.1 only and guards its sleep/wake routes with SGLANG_ADMIN_API_KEY.
 #
-#   - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://127.0.0.1:8000", container: vllm, evict_by: sleep }
+# In vramstoker.yaml:
+#
+#   - { id: vllm, node: gpu0, adapter: vllm, base_url: "http://vllm:8000", container: vllm, evict_by: sleep }
 #   - { id: sglang, node: gpu0, adapter: sglang, base_url: "http://127.0.0.1:30000", container: sglang,
 #       evict_by: sleep, token_env: SGLANG_ADMIN_API_KEY }   # and give the broker that variable
 #
@@ -42,8 +44,11 @@ services:
     environment:
       VLLM_SERVER_DEV_MODE: "1"          # the sleep routes exist only with this and --enable-sleep-mode
       HF_TOKEN: ${HF_TOKEN:-}
-    ports:
-      - "127.0.0.1:${VLLM_PORT:-8000}:8000"
+    networks:
+      - vllm-internal
+    # Single-user host opt-in only (exposes unauthenticated VLLM_SERVER_DEV_MODE routes to all local processes):
+    # ports:
+    #   - "127.0.0.1:${VLLM_PORT:-8000}:8000"
     command:
       - ${LLM_MODEL:-Qwen/Qwen3-0.6B}
       - --enable-sleep-mode
@@ -72,6 +77,10 @@ services:
       - --context-length=${LLM_CONTEXT:-8192}
       - --enable-memory-saver            # release and resume need it
       - --enable-weights-cpu-backup      # without it a resume brings back empty weights; vramstoker refuses to release
+
+networks:
+  vllm-internal:
+    internal: true
 
 volumes:
   hf-cache:
