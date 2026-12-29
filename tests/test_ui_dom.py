@@ -823,7 +823,10 @@ def test_pasting_a_health_url_into_the_host_form_strips_the_health_suffix(tmp_pa
         script,
         modules=("manage.js",),
         operator=operator,
-        **{"operator/probe": {"ok": True, "status": 200, "steps": [], "hints": [], "docs": []}, "operator/nodes/gpu1": {}},
+        **{
+            "operator/probe": {"ok": True, "status": 200, "steps": [], "hints": [], "docs": []},
+            "operator/nodes/gpu1": {},
+        },
     )
     assert got[0] == ["POST", "/operator/probe", {"url": "http://gpu1:9100/health"}]
     assert got[1][:2] == ["PUT", "/operator/nodes/gpu1"]
