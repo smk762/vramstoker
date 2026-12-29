@@ -86,6 +86,7 @@ if [ -n "$token" ]; then
     echo "cannot write $file: run this as root (sudo -E)" >&2; exit 1
   fi
   printf '%s\n' "$token" >"$next"  # mktemp made it mode 600
+  chmod 600 "$next"
   if [ -e "$file" ]; then
     had_token=1
     if ! prev_token=$(mktemp "$VRAMSTOKER_AGENT_SECRETS_DIR/.token.prev.XXXXXX") || ! cp -p "$file" "$prev_token"; then
@@ -93,9 +94,9 @@ if [ -n "$token" ]; then
       echo "cannot back up $file: run this as root (sudo -E)" >&2; exit 1
     fi
   fi
-  # Verify as the agent will (root with no capability) BEFORE replacing the live token file.
+  # Verify as the agent will (root with no capability, mode 600, root-owned) BEFORE replacing the live token file.
   if ! docker run --rm --user root --cap-drop ALL --network none -v "$VRAMSTOKER_AGENT_SECRETS_DIR:/token:ro" "$image" \
-    test -r "/token/$(basename "$next")"; then
+    sh -c 'test -r "$1" && [ "$(stat -c %u:%a "$1")" = "0:600" ]' _ "/token/$(basename "$next")"; then
     rm -f "$next"
     echo "the agent could not read $file: run this as root (sudo -E). The running agent was left alone." >&2; exit 1
   fi
