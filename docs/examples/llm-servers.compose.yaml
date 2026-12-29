@@ -11,6 +11,8 @@
 # attaches to a dedicated internal Docker network (`vllm-internal`) and does not publish port 8000 to the host.
 # Join the broker container to `vllm-internal` (reachable at http://vllm:8000), or—only on a single-user host with
 # no untrusted local processes—uncomment `ports` on `vllm` to publish it on 127.0.0.1.
+# That network has no way out, so `vllm-download` first fetches the model into the shared cache from the default
+# network and exits, and vLLM starts offline from the cache.
 # SGLang listens on 127.0.0.1 only and guards its sleep/wake routes with SGLANG_ADMIN_API_KEY.
 #
 # In vramstoker.yaml:
@@ -36,14 +38,29 @@ x-gpu: &gpu
           - { driver: nvidia, count: all, capabilities: [gpu] }
 
 services:
+  vllm-download:  # nosemgrep: service-peer-label runs once and exits: nothing looks it up by name
+    profiles: [vllm]
+    image: vllm/vllm-openai:${VLLM_TAG:-v0.35.0}
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    entrypoint: [hf, download]           # the image's own is `vllm serve`
+    command:
+      - ${LLM_MODEL:-Qwen/Qwen3-0.6B}
+
   vllm:  # nosemgrep: service-peer-label a third-party server, not a suite peer: nothing looks it up by name
     <<: *gpu
     profiles: [vllm]
     image: vllm/vllm-openai:${VLLM_TAG:-v0.35.0}
     container_name: vllm
+    depends_on:
+      vllm-download:
+        condition: service_completed_successfully
     environment:
       VLLM_SERVER_DEV_MODE: "1"          # the sleep routes exist only with this and --enable-sleep-mode
       HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: "1"                # vllm-download already fetched the model
     networks:
       - vllm-internal
     # Single-user host opt-in only (exposes unauthenticated VLLM_SERVER_DEV_MODE routes to all local processes):
