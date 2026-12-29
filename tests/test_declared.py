@@ -169,6 +169,15 @@ def test_the_example_lists_every_setting_and_shows_no_secret() -> None:
             assert f"# {setting.name}=\n" in text
 
 
+def _compose_env_names(spec: dict) -> set[str]:
+    env = spec.get("environment")
+    if not env:
+        return set()
+    if isinstance(env, dict):
+        return set(env.keys())
+    return {entry.split("=", 1)[0] for entry in env}
+
+
 @pytest.mark.parametrize(
     "rel",
     [
@@ -180,8 +189,10 @@ def test_the_example_lists_every_setting_and_shows_no_secret() -> None:
 )
 def test_a_compose_file_sets_only_declared_variables(rel: str) -> None:
     for name, spec in yaml.safe_load((ROOT / rel).read_text(encoding="utf-8"))["services"].items():
-        own = {n for n in spec["environment"] if n.startswith(legacy.ENV_PREFIX)}
+        own = {n for n in _compose_env_names(spec) if n.startswith(legacy.ENV_PREFIX)}
         assert own <= BY_NAME.keys(), f"{rel} {name}"
+    assert _compose_env_names({}) == set()
+    assert _compose_env_names({"environment": ["VRAMSTOKER_PORT=8120", "PLAIN"]}) == {"VRAMSTOKER_PORT", "PLAIN"}
 
 
 # Variables documented in deploy/.env.example as intentionally NOT set in .env (e.g. bearer credentials).
