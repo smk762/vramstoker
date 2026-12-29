@@ -59,8 +59,11 @@ Leases are asked to yield ([ADR-0022](0022-ask-lower-classes-to-yield-and-end-th
 would complete the whole set.
 
 **Holding back.** The lease keeps the set of cards it waits for, so the hold does not move about. A card in that set
-that has room is held for it for at most `multi_gpu_hold_s` (proposed: 900 s). The card is then open to other leases for
-the same time, and the hold starts again. `0` never holds. Single-card leases reserve as they do now.
+that has room is held for it for at most `multi_gpu_hold_s` (proposed: 900 s), then opened to other leases for the same
+duration before the next hold window begins. There is no total cap on the number of cycles or total wait time. If
+another lease takes a card during its open period, that card is no longer free when the next hold window starts; the
+multi-GPU lease waits for it to free again and holds it once it does. `0` never holds. Single-card leases reserve as
+they do now.
 
 **Refusals.** A request for more cards than any machine has, or for more memory than its cards could ever give, is
 `refused` with the reason. It is not granted without a node, as an unplaceable single-card request is today: the caller
@@ -87,8 +90,10 @@ Then the broker, then the dashboard, which must show the lease on each of its ca
 - Good: two multi-GPU jobs cannot deadlock over cards, provided each asks for all it needs in one lease.
 - Good: an old broker or an old client fails with an error, or never meets the new fields.
 - Bad: a job that already holds a lease and asks for another can still deadlock. The docs must say to ask once.
-- Bad: a held card sits idle for up to `multi_gpu_hold_s` at a time.
-- Bad: no guarantee against starvation. Long jobs that start in each open period can keep a large one waiting.
+- Bad: a held card sits idle for up to `multi_gpu_hold_s` per hold window (repeated after each open period while the
+  multi-GPU lease stays queued).
+- Bad: no bound on total wait and no guarantee against starvation. Long jobs that start in each open period—or cards
+  alternating between busy and free across cycles—can keep a multi-GPU lease waiting indefinitely.
 - Bad: the hold time is a guess until `observe` logs from real multi-GPU use exist.
 - Bad: a server that spans cards is still listed under one node, and its memory elsewhere is an unclaimed `process`
   that admission cannot evict (#370). A multi-GPU lease waits for it. Letting a service name several nodes needs its own
