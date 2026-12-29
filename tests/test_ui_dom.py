@@ -354,6 +354,35 @@ def test_saving_an_emptied_token_field_clears_the_stored_token(tmp_path: Path) -
     assert out == ["c", None, None]
 
 
+def test_saved_token_survives_blocked_session_storage(tmp_path: Path) -> None:
+    token_url = json.dumps((tmp_path / "token.js").as_uri())
+    out = dashboard(
+        tmp_path,
+        f"""
+        const blocked = {{
+          getItem() {{ throw new Error("SecurityError"); }},
+          setItem() {{ throw new Error("SecurityError"); }},
+          removeItem() {{ throw new Error("SecurityError"); }},
+        }};
+        globalThis.sessionStorage = blocked;
+        const {{ askToken, getToken, hasToken, clearToken }} = await import({token_url});
+        const p = askToken("caller");
+        const input = document.getElementById("token-input");
+        const form = document.getElementById("token-form");
+        const dlg = document.getElementById("token-dialog");
+        input.value = "mem-tok";
+        form.dispatch("submit", {{ submitter: {{ value: "save" }} }});
+        dlg.returnValue = "save";
+        dlg.dispatch("close");
+        const resolved = await p;
+        const afterSave = [resolved, getToken("caller"), hasToken("caller")];
+        clearToken("caller");
+        return {{ afterSave, afterClear: [getToken("caller"), hasToken("caller")] }};
+        """,
+    )
+    assert out == {"afterSave": ["mem-tok", "mem-tok", True], "afterClear": [None, False]}
+
+
 def test_a_templates_content_is_a_fragment(tmp_path: Path) -> None:
     out = dashboard(
         tmp_path,

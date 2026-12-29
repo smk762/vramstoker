@@ -29,12 +29,14 @@ const kindOf = (kind) => {
 const listeners = { caller: new Set(), operator: new Set() };
 const brokerHas = { caller: null, operator: null }; // null until /health says
 
+const memory = { caller: null, operator: null };
 const read = (kind) => {
   const { key } = kindOf(kind); // outside the try: an unknown kind is a bug, not blocked storage
-  try { return sessionStorage.getItem(key); } catch { return null; }
+  try { return sessionStorage.getItem(key) || memory[kind]; } catch { return memory[kind]; }
 };
 const write = (kind, v) => {
   const { key } = kindOf(kind);
+  memory[kind] = v || null;
   try { v ? sessionStorage.setItem(key, v) : sessionStorage.removeItem(key); } catch { /* storage blocked */ }
 };
 // A proxy in front of the broker adds the tokens (/health `ingress`, the Home Assistant add-on): nothing is asked for
@@ -113,14 +115,15 @@ document.getElementById("token-clear").addEventListener("click", () => {
 document.getElementById("token-cancel").addEventListener("click", () => dlg.close(""));
 document.getElementById("token-form").addEventListener("submit", (e) => {
   if (e.submitter?.value !== "save" || !pending) return;
-  const v = input.value.trim();
-  write(pending.kind, v || null);
+  const v = input.value.trim() || null;
+  pending.submitted = v;
+  write(pending.kind, v);
 });
 dlg.addEventListener("close", () => {
   if (!pending) return;
-  const { kind, resolve } = pending;
+  const { kind, resolve, submitted } = pending;
   pending = null;
-  const v = dlg.returnValue === "save" ? read(kind) : null;
+  const v = dlg.returnValue === "save" ? (submitted ?? read(kind)) : null;
   resolve(v);
   notify(kind);
 });
