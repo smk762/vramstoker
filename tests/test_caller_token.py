@@ -249,3 +249,17 @@ def test_state_file_rejects_paths_outside_state_dir(tmp_path, monkeypatch, bad_n
     monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(tmp_path))
     assert _state_file(config(), bad_name) is None
     assert _state_file(config(), "caller-token") == tmp_path.resolve() / "caller-token"
+
+
+def test_state_file_rejects_a_symlink_whose_target_leaves_the_state_dir(tmp_path, monkeypatch):
+    from vramstoker.broker.caller_token import _state_file
+
+    state = tmp_path / "state"
+    outside = tmp_path / "outside"
+    state.mkdir()
+    outside.mkdir()
+    target = outside / "stolen-token"
+    target.write_text("planted\n")
+    (state / "caller-token").symlink_to(target)
+    monkeypatch.setenv("VRAMSTOKER_STATE_DIR", str(state))
+    assert _state_file(config(), "caller-token") is None
