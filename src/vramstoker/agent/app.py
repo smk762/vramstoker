@@ -285,7 +285,7 @@ class Agent:
                 "announce_failed", broker=s.broker_url, error=f"{type(exc).__name__}: {exc}"
             )  # a timeout has no text
             return False
-        if resp.status_code >= 400:
+        if not resp.is_success:
             log.warning("announce_refused", broker=s.broker_url, status=resp.status_code, detail=resp.text[:200])
             return False
         return True

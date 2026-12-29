@@ -376,6 +376,20 @@ async def test_a_timed_out_announce_says_so_in_the_log(host) -> None:
     assert logs[0]["event"] == "announce_failed" and "ConnectTimeout" in logs[0]["error"]
 
 
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+async def test_announce_treats_redirect_as_failure(host, status: int) -> None:
+    agent = make_agent(host, FakeDocker())
+    agent.settings = dataclasses.replace(agent.settings, broker_url="http://broker:8120")
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"Location": "https://broker:8120/nodes"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirect)) as client:
+        with structlog.testing.capture_logs() as logs:
+            assert not await agent.announce(client)
+    assert logs[0]["event"] == "announce_refused" and logs[0]["status"] == status
+
+
 def test_a_failing_announce_is_retried_and_never_breaks_shutdown(host, monkeypatch) -> None:
     agent = make_agent(host, FakeDocker())
     agent.settings = dataclasses.replace(agent.settings, broker_url="http://broker:8120", announce_s=0.01, poll_s=0.01)
