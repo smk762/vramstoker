@@ -53,8 +53,9 @@ card of the lease.
 **Grant.** One pass of the queue grants the lease on every card, or on none. It has one heartbeat, expiry, yield request
 and release, which cover all its cards, and GPU activity on any of them counts as work.
 
-**Eviction.** Nothing is evicted until every card in the chosen set either has room or has an eviction plan. If an
-eviction then fails, what was already freed stays free, held under the rule below, and the lease stays `queued`.
+**Eviction.** Nothing is evicted until every card in the chosen set either has room or has an eviction plan. Eviction
+itself is not transactional and cannot restore an already-unloaded victim: if an eviction fails partway, the failure is
+logged and reported, what was already freed stays free (held under the rule below), and the lease stays `queued`.
 Leases are asked to yield ([ADR-0022](0022-ask-lower-classes-to-yield-and-end-them-after-a-grace.md)) only where that
 would complete the whole set.
 
@@ -94,6 +95,9 @@ Then the broker, then the dashboard, which must show the lease on each of its ca
   multi-GPU lease stays queued).
 - Bad: no bound on total wait and no guarantee against starvation. Long jobs that start in each open period—or cards
   alternating between busy and free across cycles—can keep a multi-GPU lease waiting indefinitely.
+- Bad: a partial eviction failure cannot be rolled back; idle residents already evicted on earlier cards stay unloaded
+  even though the multi-GPU lease remains `queued` (the failure is logged and the loss of those warm models is accepted
+  rather than trying to restore them).
 - Bad: the hold time is a guess until `observe` logs from real multi-GPU use exist.
 - Bad: a server that spans cards is still listed under one node, and its memory elsewhere is an unclaimed `process`
   that admission cannot evict (#370). A multi-GPU lease waits for it. Letting a service name several nodes needs its own
