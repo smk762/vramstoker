@@ -135,13 +135,17 @@ def test_the_standalone_agent_stays_on_loopback() -> None:
 
 
 def test_the_example_llm_servers_stay_on_loopback_and_carry_what_sleep_needs() -> None:
-    """vLLM's sleep routes come with development routes no API key covers, so the example must not publish them."""
+    """vLLM's sleep routes come with development routes no API key covers, so the example isolates it on an internal network."""
     # Under docs/, not deploy/: these are other projects' images, which run as root, and nothing vramstoker deploys.
-    servers = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())["services"]
+    doc = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())
+    servers = doc["services"]
     for name, spec in servers.items():
-        assert all(p.startswith("127.0.0.1:") for p in spec["ports"]), name
+        assert all(p.startswith("127.0.0.1:") for p in spec.get("ports", [])), name
         assert "ipc" not in spec and spec["shm_size"], f"{name} needs its own, larger /dev/shm, not the host's"
     vllm, sglang = servers["vllm"], servers["sglang"]
+    assert "ports" not in vllm
+    assert "vllm-internal" in vllm.get("networks", [])
+    assert doc["networks"]["vllm-internal"].get("internal") is True
     assert vllm["environment"]["VLLM_SERVER_DEV_MODE"] == "1" and "--enable-sleep-mode" in vllm["command"]
     assert {"--enable-memory-saver", "--enable-weights-cpu-backup"} <= set(sglang["command"])
     assert "SGLANG_ADMIN_API_KEY" in sglang["environment"]
