@@ -155,8 +155,8 @@ For a pinned install ([a release you have looked at](#a-release-you-have-looked-
 same release tag as the new `VRAMSTOKER_TAG` in `.env` so the file matches the image you reviewed:
 
 ```bash
-TAG=v0.8.0  # match VRAMSTOKER_TAG in .env (without the leading v)
-curl -fsSLO "https://raw.githubusercontent.com/smk762/vramstoker/$TAG/deploy/standalone/compose.yaml"
+V=0.8.0  # match VRAMSTOKER_TAG in .env (bare version, no leading v)
+curl -fsSLO "https://raw.githubusercontent.com/smk762/vramstoker/v$V/deploy/standalone/compose.yaml"
 docker compose pull && docker compose up -d
 ```
 
