@@ -139,6 +139,7 @@ def deploy(tmp_path: Path):
         '  "inspect --type container argus-iris") [ -n "${STUB_OLD:-}" ] ;;\n'
         "  inspect*) exit 1 ;;\n"
         '  "volume inspect"*) [ -n "${STUB_NEW_VOLUME:-}" ] ;;\n'
+        '  "volume create"*) [ -z "${STUB_VOLUME_CREATE_FAIL:-}" ] ;;\n'
         '  run*"cp -a"*) [ -z "${STUB_COPY_FAIL:-}" ] ;;\n'
         "esac\n"
     )
@@ -306,4 +307,17 @@ def test_a_failed_state_copy_removes_the_partial_volume_and_keeps_the_old_contai
         run(STUB_OLD="argus-iris_iris-state", STUB_COPY_FAIL="1")
     lines = [line for line in (tmp_path / "docker.log").read_text().splitlines() if line.startswith("ARGS ")]
     assert "ARGS volume rm -f vramstoker_vramstoker-state" in lines
+    assert "ARGS start argus-iris" in lines
     assert "ARGS rm -f argus-iris" not in lines
+
+
+def test_a_failed_volume_create_restarts_the_old_container(deploy, tmp_path: Path) -> None:
+    """If the new state volume cannot be created, the old broker is started again rather than left stopped."""
+    run, _ = deploy
+    with pytest.raises(subprocess.CalledProcessError):
+        run(STUB_OLD="argus-iris_iris-state", STUB_VOLUME_CREATE_FAIL="1")
+    lines = [line for line in (tmp_path / "docker.log").read_text().splitlines() if line.startswith("ARGS ")]
+    assert "ARGS stop argus-iris" in lines
+    assert "ARGS start argus-iris" in lines
+    assert "ARGS rm -f argus-iris" not in lines
+    assert not [line for line in lines if " cp -a /from/. /to/" in line]

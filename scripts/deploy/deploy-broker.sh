@@ -122,8 +122,11 @@ if has_container "$old_container"; then
       exit 1
     fi
     docker stop "$old_container" >/dev/null
-    docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$state" \
-      "$new_volume" >/dev/null
+    if ! docker volume create --label "com.docker.compose.project=$project" --label "com.docker.compose.volume=$state" \
+      "$new_volume" >/dev/null; then
+      docker start "$old_container" >/dev/null || true
+      exit 1
+    fi
     if ! docker run --rm --user root --network none -v "$old_volume:/from:ro" -v "$new_volume:/to" \
       "$IMAGE_REPO:$VRAMSTOKER_TAG" cp -a /from/. /to/; then
       docker volume rm -f "$new_volume" >/dev/null 2>&1 || true
