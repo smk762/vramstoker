@@ -99,8 +99,13 @@ def test_an_unattended_install_stays_private(run, tmp_path):
 def test_lan_prints_the_command_for_the_next_gpu_machine(run, tmp_path):
     done, _ = run("--lan", "--address", "192.0.2.5", STUB_OLLAMA="1")
     assert done.returncode == 0, done.stderr
-    assert "VRAMSTOKER_AGENT_TOKEN=agent-tok sh -s -- agent --broker http://192.0.2.5:8120" in done.stdout
+    assert "agent-pairing-token" in done.stdout
+    assert "sh -s -- agent --broker http://192.0.2.5:8120 --token-file" in done.stdout
+    assert "agent-tok" not in done.stdout
     assert "--token agent-tok" not in done.stdout
+    token_file = tmp_path / "vramstoker/agent-pairing-token"
+    assert token_file.read_text().strip() == "agent-tok"
+    assert (token_file.stat().st_mode & 0o777) == 0o600
     config = (tmp_path / "vramstoker/vramstoker.yaml").read_text()
     assert "id: ollama," in config and "id: comfyui," not in config
 

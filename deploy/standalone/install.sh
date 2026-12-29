@@ -423,8 +423,9 @@ finish() {
     fi
     say ""
     if [ -n "$agent_token" ]; then
-        say "Another GPU machine: run this on it. It holds a secret, so treat it like a password."
-        say "    curl -fsSL $BASE_URL/install.sh | VRAMSTOKER_AGENT_TOKEN=$agent_token sh -s -- agent --broker $public"
+        (umask 077 && printf '%s\n' "$agent_token" >"$dir/agent-pairing-token")
+        say "Another GPU machine: copy $dir/agent-pairing-token (mode 600) to it, then run:"
+        say "    curl -fsSL $BASE_URL/install.sh | sh -s -- agent --broker $public --token-file /path/to/agent-pairing-token"
     else
         say "Another GPU machine: the dashboard's Connect tab has the command."
     fi
