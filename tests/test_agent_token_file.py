@@ -176,6 +176,13 @@ def test_deploy_fails_when_the_agent_did_not_take_the_token(deploy) -> None:
     assert run(actions="false")[0].returncode == 0  # an agent meant to have none is fine
 
 
+def test_deploy_verifies_token_file_mode_and_owner(deploy) -> None:
+    run, _ = deploy
+    done, calls = run(VRAMSTOKER_AGENT_TOKEN=TOKEN)
+    assert done.returncode == 0, done.stderr
+    assert "stat -c %u:%a" in calls and "0:600" in calls
+
+
 @pytest.mark.skipif(getattr(os, "geteuid", lambda: 0)() == 0, reason="root looks inside every directory")
 def test_deploy_stops_when_it_cannot_look_for_the_file(deploy) -> None:
     run, path = deploy
