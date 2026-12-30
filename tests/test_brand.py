@@ -317,3 +317,48 @@ def test_sync_replaces_symlinked_lock_without_overwriting_target(tmp_path: Path)
     assert outside.read_text(encoding="utf-8") == "keep\n"
     assert not lock_path.is_symlink() and lock_path.is_file()
     assert json.loads(lock_path.read_text(encoding="utf-8"))["name"] == "argus-brand"
+
+
+def test_sync_refuses_dirty_cortex_brand_tree(tmp_path: Path) -> None:
+    """HEAD provenance in .brand.json is false if SOURCE_PATH has uncommitted, untracked, or ignored files."""
+    cortex = _cortex(tmp_path)
+    repo = tmp_path / "vramstoker"
+    sync_brand.sync(cortex, repo)
+    lock_before = (repo / sync_brand.LOCK).read_text(encoding="utf-8")
+    first_dest, first_src = next(iter(sync_brand.COPY.items()))
+    orig_first = (cortex / sync_brand.SOURCE_PATH / first_src).read_bytes()
+
+    # 1. Uncommitted edit to a copied file (also verified through the CLI entrypoint).
+    (cortex / sync_brand.SOURCE_PATH / first_src).write_bytes(b"<dirty>\n")
+    cli = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "sync_brand.py"), "--sync", str(cortex), str(repo)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli.returncode != 0
+    assert "uncommitted or untracked" in cli.stderr
+    assert (repo / sync_brand.DEST / first_dest).read_bytes() == orig_first
+    assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
+    (cortex / sync_brand.SOURCE_PATH / first_src).write_bytes(orig_first)
+
+    # 2. Untracked file under SOURCE_PATH.
+    extra = cortex / sync_brand.SOURCE_PATH / "draft.svg"
+    extra.write_bytes(b"<draft>\n")
+    with pytest.raises(SystemExit, match="uncommitted or untracked"):
+        sync_brand.sync(cortex, repo)
+    assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
+    extra.unlink()
+
+    # 3. Ignored file under SOURCE_PATH.
+    (cortex / ".gitignore").write_text("*.ignored\n", encoding="utf-8")
+    ignored = cortex / sync_brand.SOURCE_PATH / "local.ignored"
+    ignored.write_bytes(b"<ignored>\n")
+    with pytest.raises(SystemExit, match="uncommitted or untracked"):
+        sync_brand.sync(cortex, repo)
+    assert (repo / sync_brand.LOCK).read_text(encoding="utf-8") == lock_before
+    ignored.unlink()
+
+    # Dirty files outside SOURCE_PATH do not block syncing the clean brand tree.
+    sync_brand.sync(cortex, repo)
+    assert sync_brand.check(repo) == []

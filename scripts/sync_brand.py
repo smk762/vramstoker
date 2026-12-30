@@ -278,6 +278,9 @@ def sync(cortex: Path, repo: Path) -> dict:
     overlap = sorted(set(files) & set(omitted))
     if overlap:
         raise SystemExit(f"copied and omitted share {', '.join(overlap)}")
+    dirty = _git(cortex, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", SOURCE_PATH)
+    if dirty:
+        raise SystemExit(f"{SOURCE_PATH} in {cortex} has uncommitted or untracked changes; commit or clean them first")
 
     dest.mkdir(parents=True, exist_ok=True)
     updated: list[str] = []
