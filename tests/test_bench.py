@@ -574,3 +574,48 @@ async def test_one_failed_heartbeat_is_sent_again_and_the_reason_to_stop_is_the_
         await asyncio.wait_for(bench._heartbeats(client, "L1", 0.3, stop), timeout=5.0)
     assert calls >= 3
     assert re.search(reason, stop.reason)
+
+
+async def test_run_bench_awaits_heartbeat_and_sampler_before_releasing(monkeypatch) -> None:
+    """Cancel without await lets a heartbeat race the release; both background tasks must finish first."""
+    world = World(monkeypatch)
+    created: list[asyncio.Task] = []
+    real_create = asyncio.create_task
+    real_heartbeats = bench._heartbeats
+    real_run = bench._Sampler.run
+    real_release = bench._release
+
+    def create_task(coro, **kwargs):
+        task = real_create(coro, **kwargs)
+        name = getattr(coro, "__name__", None) or getattr(getattr(coro, "cr_code", None), "co_name", "")
+        if name in {"heartbeats", "sampler_run"}:
+            created.append(task)
+        return task
+
+    async def slow_cancel(inner):
+        try:
+            await inner
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.05)
+            raise
+
+    async def heartbeats(*args, **kwargs):
+        await slow_cancel(real_heartbeats(*args, **kwargs))
+
+    async def sampler_run(self):
+        await slow_cancel(real_run(self))
+
+    async def release(*args, **kwargs):
+        assert created, "run_bench must start the heartbeat and sampler tasks"
+        assert all(task.done() for task in created), "background tasks must finish before the lease is released"
+        return await real_release(*args, **kwargs)
+
+    monkeypatch.setattr(bench.asyncio, "create_task", create_task)
+    monkeypatch.setattr(bench, "_heartbeats", heartbeats)
+    monkeypatch.setattr(bench._Sampler, "run", sampler_run)
+    monkeypatch.setattr(bench, "_release", release)
+
+    async with world.link() as link:
+        await link.post("/bench", json={"service": "ollama", "model": MODEL})
+        view = await world.finished(link)
+    assert view["current"]["error"] is None

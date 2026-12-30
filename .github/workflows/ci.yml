@@ -105,8 +105,8 @@ jobs:
         env:
           VRAMSTOKER_TAG: ci
         run: |
-          docker compose up -d --pull never broker
           trap 'docker compose logs broker; docker compose down -v' EXIT
+          docker compose up -d --pull never broker
           docker compose exec -T broker uname -m | grep -qx aarch64
           for _ in $(seq 30); do curl -fsS http://127.0.0.1:8120/health && break; sleep 2; done
           curl -fsS http://127.0.0.1:8120/health | python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["caller_token"] and h["operator_token"], h'
