@@ -500,14 +500,33 @@ def test_segment_labels_take_the_theme_colour_that_contrasts_more() -> None:
     assert not re.search(r"\.seg[^{]*\{[^}]*#[0-9a-fA-F]{3}", css)
 
 
+# Anywhere in the rule, not only at a line's start: app.css puts several declarations on one line.
+_CLIPS = re.compile(r"(?<![\w-])(overflow(-(x|y|inline|block))?|clip|clip-path)\s*:")
+
+
+@pytest.mark.parametrize(
+    ("body", "clips"),
+    [
+        ("overflow: hidden;", True),
+        ("position: relative; overflow-x: hidden;", True),
+        ("overflow-y: clip;", True),
+        ("overflow-inline: hidden;", True),
+        ("clip: rect(0 0 0 0);", True),
+        ("clip-path: inset(0);", True),
+        ("text-overflow: ellipsis; overflow-wrap: anywhere; background-clip: padding-box;", False),
+    ],
+)
+def test_the_clip_check_sees_every_property_that_clips(body: str, clips: bool) -> None:
+    assert bool(_CLIPS.search(body)) is clips
+
+
 def test_stoker_item_does_not_clip_focus_or_drop_outlines() -> None:
     """Focus rings and the drop-target outline sit 2px outside the card; a clip on the card removes them."""
     css = (resources.files("vramstoker") / "ui" / "app.css").read_text()
     block = re.search(r"(?m)^\.stoker-item \{([^}]*)\}", css)
     assert block, ".stoker-item rule missing"
     body = block.group(1)
-    assert "overflow:" not in body
-    assert "clip-path:" not in body
+    assert not _CLIPS.search(body)
     assert re.search(r"(?m)^:focus-visible \{[^}]*outline-offset:\s*2px", css)
     assert re.search(
         r"(?m)^\.node\.drop-target, \.stoker-item\.drop-target \{[^}]*outline-offset:\s*2px",
