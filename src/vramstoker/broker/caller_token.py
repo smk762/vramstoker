@@ -66,7 +66,8 @@ def _state_file(config: BrokerConfig, name: str) -> Path | None:
         return None
     base = Path(state_dir).resolve()
     candidate = base / segment
-    if not candidate.is_symlink() and not candidate.resolve().is_relative_to(base):
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(base) or resolved == base:
         return None
     return candidate
 
