@@ -468,6 +468,24 @@ async def test_stopped_while_asking_for_the_lease_it_gives_the_lease_up(state: s
     assert released == ["/leases/l-1/release"]
 
 
+async def test_a_failed_queue_poll_releases_the_lease() -> None:
+    released: list[str] = []
+
+    async def broker(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/leases":
+            return httpx.Response(200, json={"lease_id": "l-1", "state": "queued"})
+        if request.method == "GET" and request.url.path == "/leases/l-1":
+            return httpx.Response(500, json={"detail": "poll failed"})
+        released.append(request.url.path)
+        return httpx.Response(200, json={})
+
+    req = bench.LeaseRequest(tenant="bench", vram_mb=1, request_id="r-1")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(broker), base_url="http://broker") as link:
+        with pytest.raises(bench.BenchError, match="refused the lease request"):
+            await bench._lease(link, req, lambda _: None)
+    assert released == ["/leases/l-1/release"]
+
+
 async def test_bench_host_start_rejects_second_concurrent_run() -> None:
     host = bench.BenchHost()
     gate = asyncio.Event()
