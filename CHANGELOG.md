@@ -5,6 +5,8 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Security
 
 - No token is sent over plain `http://` to a public address or a public DNS name any more: not the agent token, a
@@ -14,6 +16,16 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
   `ARGUS_PLAIN_HTTP_KEY_HOSTS` before you upgrade**
   ([how](docs/operating.md#addresses-outside-your-private-network)). Otherwise those nodes and services refuse vramstoker,
   and their error says which host to list.
+- The installer no longer prints the agent token in the command for another GPU machine. It writes the token to
+  `agent-pairing-token` (mode 600) beside the compose file and prints a command that reads it with `--token-file`.
+- The vLLM example (`docs/examples/llm-servers.compose.yaml`) no longer publishes vLLM's port, because the development
+  routes that sleep mode needs have no key. vLLM sits on an internal network, `vllm-internal`, and the model is downloaded
+  first by a separate container. **If you copied the example and update it, join the broker to that network and use
+  `http://vllm:8000`.**
+
+### Changed
+
+- `ARGUS_PLAIN_HTTP_KEY_HOSTS` is passed to the broker and the agent by every compose file in `deploy/`.
 
 ### Fixed
 
@@ -21,6 +33,21 @@ Entries up to 0.7.0 use the names of their time (`argus-iris`, `IRIS_*`, `iris.y
   confirmed only when the memory is back on every card. Before, only the card its service is listed under was checked,
   so an eviction could be reported as confirmed with another card still full (#370). The cards' nodes must share one
   `agent_url`; an Ollama that spreads over several cards is still checked on its own card only.
+- Making room for a waiting lease no longer unloads a model that another lease was granted in the meantime.
+- A container stopped to make room is started again later even if the agent's answer to the stop timed out, or the check
+  after it failed. Before, it could stay stopped.
+- The agent no longer credits a process to an old container when its process number was reused.
+- An agent whose announcement is answered with a redirect reports it as refused. It was taken as accepted.
+- A container that publishes one port on both IPv4 and IPv6 is registered. It was refused for publishing several ports.
+- The connection test tries every address a name resolves to, not only the first.
+- The metrics for leases that do not fit and leases that stalled count granted leases only.
+- `scripts/deploy/deploy-agent.sh` puts the old `iris-agent` container and its token back when the new agent does not
+  start, is not healthy, reports another version or refuses its token. `deploy-broker.sh` starts the old broker again if
+  the new state volume cannot be made.
+- `vramstoker bench` waits long enough for a queued lease and a slow model, gives a queued lease back when polling it
+  fails, and says when the broker timed out.
+- Dashboard: tokens work in a browser that blocks session storage, until the page is reloaded; a connection test left
+  running no longer writes into the next dialog; editing a node whose address ends in `/health` keeps the right address.
 
 ## [0.9.0] - 2026-12-28
 
