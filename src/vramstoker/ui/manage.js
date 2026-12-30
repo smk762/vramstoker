@@ -149,8 +149,20 @@ function renderProbe(box, r) {
   box.replaceChildren(...[head, steps, ...hints, where, docs].filter(Boolean)); // replaceChildren prints a null
   box.hidden = false;
 }
+const probeGen = new WeakMap();
+function cancelProbe(box, btn) {
+  probeGen.set(box, (probeGen.get(box) ?? 0) + 1);
+  if (btn) {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    if (btn.dataset.label) btn.textContent = btn.dataset.label;
+  }
+}
 async function runProbe(url, box, btn) {
-  const label = btn.textContent;
+  const gen = (probeGen.get(box) ?? 0) + 1;
+  probeGen.set(box, gen);
+  const label = btn.dataset.label || btn.textContent;
+  btn.dataset.label = label;
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
   btn.textContent = "Testing…";
@@ -158,15 +170,19 @@ async function runProbe(url, box, btn) {
   box.replaceChildren(el("p", { class: "meta", text: `Trying ${url} from the broker…` }));
   try {
     const r = await send("operator/probe", "POST", { url });
+    if (probeGen.get(box) !== gen) return;
     if (r.cancelled) box.replaceChildren();
     else if (!r.ok) box.replaceChildren(el("p", { class: "probe-head err", text: r.error }));
     else renderProbe(box, r.json);
   } catch (e) {
+    if (probeGen.get(box) !== gen) return;
     box.replaceChildren(el("p", { class: "probe-head err", text: String(e) }));
   } finally {
-    btn.disabled = false;
-    btn.removeAttribute("aria-busy");
-    btn.textContent = label;
+    if (probeGen.get(box) === gen) {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.textContent = label;
+    }
   }
 }
 
@@ -228,6 +244,7 @@ function openService(row = null) {
   svcForm.querySelector("details.more").open = Boolean(row?.container || row?.warm_mb != null); // show what is set
   syncAdapter();
   for (const x of fields(svcForm)) { x.setAttribute("aria-invalid", "false"); linkError(x, false); }
+  cancelProbe($("#svc-probe"), $("#svc-test"));
   $("#svc-probe").hidden = true;
   $("#svc-error").hidden = true;
   svcDlg.showModal();
@@ -261,8 +278,11 @@ const nodeDlg = $("#host-dialog");
 for (const dlg of [svcDlg, nodeDlg]) dlg.querySelector("[data-close]").addEventListener("click", () => dlg.close("cancel"));
 const nodeForm = $("#host-form");
 acceptPastedUrl(nodeForm, null);
-const nodeAgentUrl = () =>
-  joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, nodeForm.dataset.base ?? "");
+function nodeAgentUrl() {
+  let base = nodeForm.dataset.base ?? "";
+  if (base.endsWith("/health")) base = base.slice(0, -"/health".length);
+  return joinUrl(nodeForm.elements.scheme.value, nodeForm.elements.host.value, nodeForm.elements.port.value, base);
+}
 function openNode(row = null) {
   nodeForm.reset();
   nodeForm.dataset.editing = row ? row.name : "";
@@ -284,6 +304,7 @@ function openNode(row = null) {
     nodeForm.dataset.headroom = row.headroom_mb ?? "";
   }
   for (const x of fields(nodeForm)) { x.setAttribute("aria-invalid", "false"); linkError(x, false); }
+  cancelProbe($("#host-probe"), $("#host-test"));
   $("#host-probe").hidden = true;
   $("#host-error").hidden = true;
   nodeDlg.showModal();

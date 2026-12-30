@@ -750,15 +750,15 @@ class Registry:
                 else "config"
             )
             if isinstance(s, OperatorService):
-                row["admin_token"] = bool(s.headers())
+                row["admin_token"] = s.has_token
                 entry = next((e for e in self.inventory.get(s.node, []) if e.name == s.container), None)
                 row["managed"] = entry.managed if entry else None
             elif isinstance(s, RegisteredService):
                 reg = self.tenants.get(s.tenant)
                 row["lapsed"] = bool(reg and self.lapsed(reg))
-                row["admin_token"] = bool(s.headers())
+                row["admin_token"] = s.has_token
             else:
-                row["admin_token"] = bool(s.headers()) if s.token_env else None
+                row["admin_token"] = s.has_token if s.token_env else None
                 entry = next((e for e in self.inventory.get(s.node, []) if e.name == s.container), None)
                 row["managed"] = entry.managed if entry else None
             out.append(row)
@@ -1124,14 +1124,24 @@ def _pick_port(entry: ContainerEntry | None, want: int | None, hint: str) -> tup
         if hit.public is None:
             return None, f"{entry.name} does not publish port {want}"
         return hit.public, None
-    published = [p for p in tcp if p.public is not None]
-    if len(published) > 1 and len(reachable := [p for p in published if not _loopback_only(p)]) == 1:
-        return reachable[0].public, None  # one port for the LAN, the rest loopback-only (a debug or metrics port)
-    if len(published) == 1:
-        return published[0].public, None
-    if not published:
+    by_port: dict[tuple[int, int], list[PortMap]] = {}
+    for p in tcp:
+        if p.public is not None:
+            by_port.setdefault((p.private, p.public), []).append(p)
+    if (
+        len(by_port) > 1
+        and len(
+            reachable := [pub for (_, pub), bindings in by_port.items() if any(not _loopback_only(b) for b in bindings)]
+        )
+        == 1
+    ):
+        return reachable[0], None  # one port for the LAN, the rest loopback-only (a debug or metrics port)
+    if len(by_port) == 1:
+        (_, pub) = next(iter(by_port))
+        return pub, None
+    if not by_port:
         return None, f"{entry.name} publishes no port"
-    ports = ", ".join(str(p.private) for p in published)
+    ports = ", ".join(str(priv) for priv, _ in by_port)
     return None, f"{entry.name} publishes several ports ({ports}): {hint}"
 
 

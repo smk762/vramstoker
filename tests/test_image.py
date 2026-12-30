@@ -135,16 +135,34 @@ def test_the_standalone_agent_stays_on_loopback() -> None:
 
 
 def test_the_example_llm_servers_stay_on_loopback_and_carry_what_sleep_needs() -> None:
-    """vLLM's sleep routes come with development routes no API key covers, so the example must not publish them."""
+    """vLLM's sleep routes come with development routes no API key covers, so the example isolates it on an internal network."""
     # Under docs/, not deploy/: these are other projects' images, which run as root, and nothing vramstoker deploys.
-    servers = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())["services"]
+    doc = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())
+    services = doc["services"]
+    servers = {n: s for n, s in services.items() if n != "vllm-download"}
     for name, spec in servers.items():
-        assert all(p.startswith("127.0.0.1:") for p in spec["ports"]), name
+        assert all(p.startswith("127.0.0.1:") for p in spec.get("ports", [])), name
         assert "ipc" not in spec and spec["shm_size"], f"{name} needs its own, larger /dev/shm, not the host's"
     vllm, sglang = servers["vllm"], servers["sglang"]
+    assert "ports" not in vllm
+    assert "vllm-internal" in vllm.get("networks", [])
+    assert doc["networks"]["vllm-internal"].get("internal") is True
     assert vllm["environment"]["VLLM_SERVER_DEV_MODE"] == "1" and "--enable-sleep-mode" in vllm["command"]
     assert {"--enable-memory-saver", "--enable-weights-cpu-backup"} <= set(sglang["command"])
     assert "SGLANG_ADMIN_API_KEY" in sglang["environment"]
+
+
+def test_the_example_vllm_gets_its_model_although_its_network_has_no_way_out() -> None:
+    """An internal network cannot reach Hugging Face, so another service fills the shared cache before vLLM starts."""
+    doc = yaml.safe_load((ROOT / "docs/examples/llm-servers.compose.yaml").read_text())
+    vllm, download = doc["services"]["vllm"], doc["services"]["vllm-download"]
+    assert vllm["depends_on"]["vllm-download"]["condition"] == "service_completed_successfully"
+    assert not any(doc.get("networks", {}).get(n, {}).get("internal") for n in download.get("networks", []))
+    assert download["profiles"] == vllm["profiles"] and download["image"] == vllm["image"]
+    assert download["volumes"] == vllm["volumes"] == ["hf-cache:/root/.cache/huggingface"]
+    assert download["entrypoint"] == ["hf", "download"] and download["command"] == vllm["command"][:1]
+    assert vllm["environment"]["HF_HUB_OFFLINE"] == "1"
+    assert "ports" not in download and "VLLM_SERVER_DEV_MODE" not in download["environment"]
 
 
 def _unpinned(text: str | None = None) -> list[str]:

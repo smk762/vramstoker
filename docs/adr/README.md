@@ -61,5 +61,7 @@ The records below were backfilled from `CLAUDE.md`, `DESIGN.md` and merged PRs (
 | [0033](0033-rename-to-vramstoker-and-keep-reading-the-old-names.md) | The project is vramstoker; the names it had as argus-iris are still read | accepted | 2026-12-25 |
 | [0034](0034-deploy-by-hand-and-keep-octopus-optional.md) | Deploy with the scripts in `scripts/deploy/`, run by hand; Octopus is an optional layer on top | accepted | 2026-12-26 |
 | [0035](0035-a-benchmark-may-name-a-context-length-but-never-reloads-a-model.md) | A benchmark may name a context length, but never reloads a loaded model | accepted | 2026-12-27 |
+| [0036](0036-send-no-token-over-plain-http-outside-a-private-network.md) | No token goes over plain http outside a private network, unless its host is in `ARGUS_PLAIN_HTTP_KEY_HOSTS` | accepted | 2026-12-28 |
+| [0037](0037-grant-every-card-of-a-multi-gpu-lease-at-once-or-none.md) | A lease may cover several cards of one machine, granted all at once or not at all; a free card is held back for it only for a limited time | proposed | 2026-12-28 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.

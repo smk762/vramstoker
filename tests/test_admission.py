@@ -728,6 +728,53 @@ async def test_an_eviction_plan_cut_short_counts_only_what_it_confirmed(monkeypa
     await broker.client.aclose()
 
 
+async def test_admission_does_not_evict_a_victim_leased_while_an_earlier_one_is_evicted(monkeypatch):
+    """A plan leaves out in-use residents only when it is made. A lease granted on a later victim while an
+    earlier one is being evicted (a resume, or a request that fits at full footprint) must not be unloaded:
+    it has not started work, so evict_resident's busy check would not save it."""
+    from vramstoker.broker import actions  # noqa: PLC0415
+
+    broker = Broker(config(), client=httpx.AsyncClient())
+    first = res("rtx4060", "ollama-rtx4060", 3000, model="old:7b", idle=900)
+    second = res("rtx4060", "xtts", 2000, idle=900)
+    broker.nodes["rtx4060"] = node("rtx4060", 1000, [first, second])
+    broker.nodes["gtx1070"] = node("gtx1070", 0)
+    lease = type("Queued", (), {"state": "queued"})()
+    broker.leases.leases["L1"] = lease
+    plan = [first.id, second.id]
+    broker.leases._evicting["L1"] = set(plan)
+    attempted: list[str] = []
+    done: list[tuple[str, list[str], list[str]]] = []
+
+    async def evict_resident(broker, rid, **kw):
+        attempted.append(rid)
+        if rid == first.id:  # the work resumes on the next victim while this unload is in flight
+            resumed = broker.leases.request(
+                LeaseRequest(tenant="agent-composer", target="xtts", vram_mb=1000, resume="running-on-xtts", wait_s=20)
+            )
+            assert resumed.state == "granted" and broker.leases.in_use(second)
+        return actions.EvictResult(
+            resident=rid,
+            node="rtx4060",
+            service="ollama-rtx4060",
+            action="unload",
+            route="/api/generate",
+            before_mb=3000,
+            confirmed=True,
+        )
+
+    monkeypatch.setattr(actions, "evict_resident", evict_resident)
+    monkeypatch.setattr(
+        broker.leases,
+        "evictions_done",
+        lambda lid, failed, confirmed: done.append((lid, list(failed), list(confirmed))),
+    )
+    await broker._evict_for("L1", plan)
+    assert attempted == [first.id]  # the second was leased meanwhile: unloading it would drop that lease
+    assert done == [("L1", [], [first.id])]  # skipped, not failed: a failure would keep it out of the next plan
+    await broker.client.aclose()
+
+
 def test_an_evict_callback_that_raises_does_not_block_the_lease():
     """Nothing calls evictions_done for a plan that never started: left in _evicting, the lease would be skipped by
     every pass, and its residents kept out of every other plan, until it expired."""

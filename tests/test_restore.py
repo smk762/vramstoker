@@ -262,8 +262,17 @@ async def test_idle_kill_evict_skips_when_lease_starts_after_poll(monkeypatch):
     async def fake_refresh(_node):
         return None
 
+    checks = {"n": 0}
+
+    def in_use(resident):
+        if resident.id != RID:
+            return False
+        checks["n"] += 1
+        return checks["n"] > 1  # free at the poll; a lease starts before the re-check
+
     monkeypatch.setattr(actions, "evict_resident", fake_evict)
     monkeypatch.setattr(broker, "refresh", fake_refresh)
-    monkeypatch.setattr(broker.leases, "in_use", lambda r: r.id == RID)
+    monkeypatch.setattr(broker.leases, "in_use", in_use)
     await broker.residency.step()
+    assert checks["n"] >= 2, "the lease check must run again after the refresh"
     assert evicted == []

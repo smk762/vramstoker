@@ -33,7 +33,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 from prometheus_client.core import GaugeMetricFamily
 
 import vramstoker
-from vramstoker import agent_read, declared, guards
+from vramstoker import agent_read, declared, guards, outbound
 from vramstoker.agent import procfs
 from vramstoker.agent.docker import DEFAULT_SOCKET, MANAGE_LABEL, ContainerInfo, DockerClient, DockerError, label_true
 from vramstoker.agent.nvml import NvmlSampler, Sample
@@ -173,8 +173,9 @@ class Agent:
         if text:
             self._pid_cgroup[pid] = (procfs.container_id_from_cgroup(text), procfs.cgroup_v2_path(text))
             return self._pid_cgroup[pid]
-        # A read that raced the process's start is retried next poll; keep the last good mapping meanwhile.
-        return self._pid_cgroup.get(pid, (None, None))
+        # Never keep a stale mapping across a failed read: a reused PID would otherwise be attributed to the old container.
+        self._pid_cgroup.pop(pid, None)
+        return (None, None)
 
     async def poll_once(self) -> NodeSnapshot:
         self._poll_docker_error = None
@@ -271,17 +272,20 @@ class Agent:
     async def announce(self, client: httpx.AsyncClient) -> bool:
         """Tell the broker this node exists (POST /nodes). False when the broker refused or could not be reached."""
         s = self.settings
+        if why := outbound.withheld(s.broker_url or ""):
+            log.warning("announce_withheld", broker=s.broker_url, reason=why)
+            return False
         body = {"name": s.node, "agent_url": s.advertise_url, "port": s.port, "gpu": s.gpu}
         try:
             resp = await client.post(
-                f"{s.broker_url}/nodes", json=body, headers={"Authorization": f"Bearer {s.token}"}, timeout=10.0
+                f"{s.broker_url}/nodes", json=body, headers=outbound.bearer(s.token, s.broker_url), timeout=10.0
             )
         except httpx.HTTPError as exc:
             log.warning(
                 "announce_failed", broker=s.broker_url, error=f"{type(exc).__name__}: {exc}"
             )  # a timeout has no text
             return False
-        if resp.status_code >= 400:
+        if not resp.is_success:
             log.warning("announce_refused", broker=s.broker_url, status=resp.status_code, detail=resp.text[:200])
             return False
         return True

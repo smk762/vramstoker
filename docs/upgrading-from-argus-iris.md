@@ -91,9 +91,11 @@ sudo mv /etc/argus/iris /etc/vramstoker/secrets       # broker.env
 sudo mv /etc/argus/iris-agent /etc/vramstoker-agent   # the agent's token, on every GPU host
 docker compose pull
 docker compose create                                 # makes the new state volume
+# Copy using the same pinned release image that `docker compose pull` just fetched (VRAMSTOKER_TAG in deploy/.env):
+V=$(sed -n 's/^VRAMSTOKER_TAG=//p' deploy/.env | tail -n 1)
 docker run --rm --user root --network none \
   -v argus-iris_iris-state:/from:ro -v vramstoker_vramstoker-state:/to \
-  ghcr.io/smk762/vramstoker:latest cp -a /from/. /to/
+  "ghcr.io/smk762/vramstoker:${V:?set VRAMSTOKER_TAG in deploy/.env}" cp -a /from/. /to/
 docker compose up -d
 ```
 

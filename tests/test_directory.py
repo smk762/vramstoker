@@ -470,7 +470,7 @@ async def test_one_malformed_health_path_does_not_stop_the_round() -> None:
 async def test_one_deeply_nested_health_body_does_not_stop_the_round() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.port == 8200:
-            return httpx.Response(200, text="[" * 200_000)
+            return httpx.Response(200, text="[" * 200_000 + "]" * 200_000)
         return httpx.Response(200, json={"status": "ok"})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))

@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from argus_cortex.service import DirectoryEntry
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -52,6 +54,27 @@ def test_lan_bind_names_open_reads_and_token_gated_config_and_containers() -> No
     assert "GET /containers/json" in section
     assert "GET /snapshot" in section
     assert "broker→agent token" in section
+
+
+def test_lan_bind_says_what_the_open_directory_shows_and_how_to_limit_it() -> None:
+    """Both directory routes are open by design, so the reader needs the inventory before choosing to bind to the LAN."""
+    text = _words("docs/install.md")
+    start = text.index("`GET /directory` lists labelled containers")
+    section = text[start : text.index("Configuration", start)]
+    for field in DirectoryEntry.model_fields.keys() - {"origin", "reason", "peer", "node", "health"}:
+        assert field.replace("_", " ").replace("url", "URL").replace("running", "runs") in section, field
+    for said in (
+        "peer",
+        "GPU host",
+        "status",
+        "version",
+        "wire versions",
+        "capabilities",
+        "dependency checks",
+        "errors",
+    ):
+        assert said in section, said
+    assert "no setting that asks a token for it" in section and "firewall" in section
 
 
 def test_the_docker_socket_is_described_as_root_equivalent() -> None:
@@ -158,3 +181,12 @@ def test_the_sleep_adr_requires_confining_vllm_dev_mode() -> None:
     assert "does not refuse `evict_by: sleep` on its own" in decision
     consequences = adr[adr.index("## Consequences") : adr.index("## Sources")]
     assert "cannot enforce the required bind or proxy mitigation" in consequences
+
+
+def test_multi_gpu_lease_adr_does_not_fall_back_to_per_card_leases() -> None:
+    """A multi-card request stays all-or-none. Cortex must not hide an old broker's refusal."""
+    adr = _words("docs/adr/0037-grant-every-card-of-a-multi-gpu-lease-at-once-or-none.md")
+    decision = adr[adr.index("## Decision") : adr.index("## Consequences")]
+    assert "cortex never silently degrades a multi-card request to per-card leases" in decision.lower()
+    assert "fallback that locks every card in index order" not in decision
+    assert "locks every card in index order or none" not in adr

@@ -180,6 +180,19 @@ async def test_a_reused_pid_is_mapped_from_its_current_cgroup(host) -> None:
     assert reused.container is None and reused.container_id is None
 
 
+async def test_failed_cgroup_read_drops_cached_pid_mapping(host) -> None:
+    proc, _ = host
+    docker = FakeDocker()
+    agent = make_agent(host, docker)
+    snap = await agent.poll_once()
+    assert next(p for p in snap.processes if p.pid == 100).container == "imagegen_comfyui"
+    (proc / "100" / "cgroup").unlink()
+    snap = await agent.poll_once()
+    missing = next(p for p in snap.processes if p.pid == 100)
+    assert missing.container is None and missing.container_id is None
+    assert 100 not in agent._pid_cgroup
+
+
 async def test_nvml_failure_keeps_the_container_and_cgroup_caches(host) -> None:
     docker = FakeDocker()
     agent = make_agent(host, docker)
@@ -361,6 +374,20 @@ async def test_a_timed_out_announce_says_so_in_the_log(host) -> None:
         with structlog.testing.capture_logs() as logs:
             assert not await agent.announce(client)
     assert logs[0]["event"] == "announce_failed" and "ConnectTimeout" in logs[0]["error"]
+
+
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+async def test_announce_treats_redirect_as_failure(host, status: int) -> None:
+    agent = make_agent(host, FakeDocker())
+    agent.settings = dataclasses.replace(agent.settings, broker_url="http://broker:8120")
+
+    def redirect(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"Location": "https://broker:8120/nodes"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(redirect)) as client:
+        with structlog.testing.capture_logs() as logs:
+            assert not await agent.announce(client)
+    assert logs[0]["event"] == "announce_refused" and logs[0]["status"] == status
 
 
 def test_a_failing_announce_is_retried_and_never_breaks_shutdown(host, monkeypatch) -> None:

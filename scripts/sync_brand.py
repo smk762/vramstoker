@@ -26,12 +26,14 @@ that rewrite happens.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PureWindowsPath
 
 # Dest path under ui/brand -> path under brand/packages/vramstoker. Alphabetical by dest name.
@@ -237,6 +239,14 @@ def sync(cortex: Path, repo: Path) -> dict:
             raise SystemExit(f"{cur.relative_to(repo).as_posix()} is a symlink")
 
     # Validate everything before touching dest so any refusal leaves the tree and lock unchanged.
+    lock_cur = repo
+    for part in Path(LOCK).parent.parts:
+        lock_cur = lock_cur / part
+        if lock_cur.is_symlink():
+            raise SystemExit(f"{lock_cur.relative_to(repo).as_posix()} is a symlink")
+    lock_path = repo / LOCK
+    if lock_path.is_dir() and not lock_path.is_symlink():
+        raise SystemExit(f"{LOCK} is a directory, not a file: remove it, then sync again")
     for dest_rel in COPY:
         cur = dest
         for part in Path(dest_rel).parent.parts:
@@ -268,6 +278,9 @@ def sync(cortex: Path, repo: Path) -> dict:
     overlap = sorted(set(files) & set(omitted))
     if overlap:
         raise SystemExit(f"copied and omitted share {', '.join(overlap)}")
+    dirty = _git(cortex, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", SOURCE_PATH)
+    if dirty:
+        raise SystemExit(f"{SOURCE_PATH} in {cortex} has uncommitted or untracked changes; commit or clean them first")
 
     dest.mkdir(parents=True, exist_ok=True)
     updated: list[str] = []
@@ -296,7 +309,19 @@ def sync(cortex: Path, repo: Path) -> dict:
         "files": dict(sorted(files.items())),
         "omitted": dict(sorted(omitted.items())),
     }
-    (repo / LOCK).write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(lock, indent=2) + "\n"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=lock_path.parent, prefix=f".{lock_path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, lock_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
     print(
         f"brand {commit[:12]} {lock['checksum'][:12]}: wrote {LOCK} "
         f"({len(files)} files, {len(omitted)} not copied from {SOURCE_PATH})"
