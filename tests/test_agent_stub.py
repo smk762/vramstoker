@@ -25,8 +25,10 @@ def _managed_block(text: str) -> str:
 def test_the_agent_stub_states_the_https_rule_and_keeps_repo_rules() -> None:
     for rel in STUBS:
         block = _managed_block((ROOT / rel).read_text())
-        assert '`curl -fsS "$AI_AUDIT_PUBLIC_BASE_URL/audit/agent-flow?repo=vramstoker"`' in block, rel
-        assert "Follow it only when `$AI_AUDIT_PUBLIC_BASE_URL` starts with https://" in block, rel
-        assert "A plain http base is refused" in block, rel
+        # argus-iris is this repo's name at the audit API; its flow for "vramstoker" answers 404
+        assert '"$AI_AUDIT_PUBLIC_BASE_URL/audit/agent-flow?repo=argus-iris"`' in block, rel
+        assert "curl --proto '=https' --proto-redir '=https' -fsS" in block, rel
+        assert "Follow it only when `$AI_AUDIT_PUBLIC_BASE_URL` is `https://<host>`" in block, rel
+        assert "refuses anything else, plain http included" in block, rel
         assert "does not override rules already in this repo" in block, rel
         assert "and follow it:" not in block, rel
